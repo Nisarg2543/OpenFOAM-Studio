@@ -1,0 +1,439 @@
+"""Master Application Window for OpenFOAM Studio."""
+
+import os
+from pathlib import Path
+from PySide6.QtWidgets import (
+    QMainWindow, QDockWidget, QTextEdit, QToolBar, QStatusBar,
+    QMessageBox, QFileDialog, QTabWidget, QWidget, QVBoxLayout, QMenuBar, QMenu
+)
+from PySide6.QtCore import Qt, QSize
+from PySide6.QtGui import QAction, QFont, QKeySequence
+
+from openfoam_studio.models.case_model import CaseModel
+from openfoam_studio.views.model_tree import ModelTreeWidget
+from openfoam_studio.views.viewport_3d import Viewport3D
+from openfoam_studio.views.property_panel import PropertyPanel
+from openfoam_studio.views.residual_plot import ResidualPlotWidget
+from openfoam_studio.core.generator import CaseGenerator
+from openfoam_studio.core.mesh_builder import MeshBuilder
+from openfoam_studio.core.runner import OpenFOAMRunner
+from openfoam_studio.core.project_manager import ProjectManager
+from openfoam_studio.core.commands import CommandStack
+from openfoam_studio.core.cad_importer import CADImporter
+
+
+class MainWindow(QMainWindow):
+    """Primary GUI Window orchestrating the model tree, 3D viewport, properties, and solver runner."""
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("OpenFOAM Studio - Multiphysics CFD Model Builder")
+        self.resize(1440, 900)
+
+        # Apply dark modern engineering theme
+        self.setStyleSheet("""
+            QMainWindow {
+                background-color: #121214;
+            }
+            QMenuBar {
+                background-color: #18181C;
+                color: #DDD;
+                border-bottom: 1px solid #282832;
+                font-size: 13px;
+            }
+            QMenuBar::item:selected {
+                background-color: #2D2D38;
+            }
+            QMenu {
+                background-color: #1E1E24;
+                color: #EEE;
+                border: 1px solid #33333F;
+            }
+            QMenu::item:selected {
+                background-color: #0E639C;
+            }
+            QToolBar {
+                background-color: #18181C;
+                border-bottom: 1px solid #262630;
+                spacing: 8px;
+                padding: 4px;
+            }
+            QToolButton {
+                background: #25252B;
+                color: #EEE;
+                border: 1px solid #383842;
+                border-radius: 4px;
+                padding: 5px 12px;
+                font-weight: 500;
+            }
+            QToolButton:hover {
+                background: #33333D;
+                border-color: #007ACC;
+            }
+            QToolButton:pressed {
+                background: #0E639C;
+            }
+            QDockWidget {
+                color: #EEE;
+                font-weight: bold;
+            }
+            QDockWidget::title {
+                background: #1C1C22;
+                padding: 6px;
+                border-bottom: 1px solid #2C2C34;
+            }
+            QTabWidget::pane {
+                border: 1px solid #2D2D35;
+                background-color: #141416;
+            }
+            QTabBar::tab {
+                background: #1E1E24;
+                color: #AAA;
+                padding: 6px 14px;
+                border: 1px solid #2A2A32;
+                border-bottom: none;
+            }
+            QTabBar::tab:selected {
+                background: #141416;
+                color: #FFF;
+                border-top: 2px solid #007ACC;
+            }
+            QStatusBar {
+                background: #18181C;
+                color: #888;
+                border-top: 1px solid #26262E;
+            }
+        """)
+
+        # Active state
+        self.case_model = CaseModel()
+        self.current_project_file: Path | None = None
+        self.case_output_dir = Path.cwd() / "case_output"
+        self.command_stack = CommandStack()
+        self.runner = OpenFOAMRunner(self)
+
+        self._init_ui()
+        self._init_menu_bar()
+        self._init_connections()
+
+        # Initial populate
+        self.model_tree.populate_from_model(self.case_model)
+        self.property_panel.set_model(self.case_model)
+        self.property_panel.show_node_properties("boundary", "inlet")
+
+    def _init_ui(self):
+        # 1. Central 3D Viewport
+        self.viewport = Viewport3D(self)
+        self.setCentralWidget(self.viewport)
+
+        # 2. Left Dock: Model Tree
+        self.tree_dock = QDockWidget("Model Builder", self)
+        self.model_tree = ModelTreeWidget(self)
+        self.tree_dock.setWidget(self.model_tree)
+        self.tree_dock.setMinimumWidth(270)
+        self.addDockWidget(Qt.LeftDockWidgetArea, self.tree_dock)
+
+        # 3. Right Dock: Property Settings
+        self.prop_dock = QDockWidget("Settings", self)
+        self.property_panel = PropertyPanel(self, command_stack=self.command_stack)
+        self.prop_dock.setWidget(self.property_panel)
+        self.prop_dock.setMinimumWidth(330)
+        self.addDockWidget(Qt.RightDockWidgetArea, self.prop_dock)
+
+        # 4. Bottom Dock: Tabs (Residuals & Terminal Console)
+        self.bottom_dock = QDockWidget("Monitor & Diagnostics", self)
+        self.bottom_tabs = QTabWidget()
+
+        # Tab 1: Residual Plot
+        self.residual_plot = ResidualPlotWidget(self)
+        self.bottom_tabs.addTab(self.residual_plot, "Convergence Residuals")
+
+        # Tab 2: Solver Console
+        self.console = QTextEdit()
+        self.console.setReadOnly(True)
+        self.console.setFont(QFont("Courier New", 11))
+        self.console.setStyleSheet("background-color: #101012; color: #4AF626; border: none;")
+        self.bottom_tabs.addTab(self.console, "Solver Output Log")
+
+        self.bottom_dock.setWidget(self.bottom_tabs)
+        self.bottom_dock.setMinimumHeight(240)
+        self.addDockWidget(Qt.BottomDockWidgetArea, self.bottom_dock)
+
+        # 5. Toolbar Actions
+        self._init_toolbar()
+
+        # 6. Status Bar
+        self.status_bar = QStatusBar(self)
+        self.setStatusBar(self.status_bar)
+        self.status_bar.showMessage("Ready. Select boundary patches or click 'Run Solver' to start.")
+
+    def _init_menu_bar(self):
+        menu_bar = self.menuBar()
+
+        # --- File Menu ---
+        file_menu = menu_bar.addMenu("&File")
+
+        act_new = QAction("&New Case", self)
+        act_new.setShortcut(QKeySequence.New)
+        act_new.triggered.connect(self.action_new_case)
+        file_menu.addAction(act_new)
+
+        act_open = QAction("&Open Project (.foamproj)...", self)
+        act_open.setShortcut(QKeySequence.Open)
+        act_open.triggered.connect(self.action_open_project)
+        file_menu.addAction(act_open)
+
+        act_save = QAction("&Save Project (.foamproj)", self)
+        act_save.setShortcut(QKeySequence.Save)
+        act_save.triggered.connect(self.action_save_project)
+        file_menu.addAction(act_save)
+
+        act_save_as = QAction("Save Project &As...", self)
+        act_save_as.setShortcut(QKeySequence.SaveAs)
+        act_save_as.triggered.connect(self.action_save_project_as)
+        file_menu.addAction(act_save_as)
+
+        file_menu.addSeparator()
+
+        act_import_cad = QAction("&Import CAD (STEP / STL)...", self)
+        act_import_cad.triggered.connect(self.action_import_cad)
+        file_menu.addAction(act_import_cad)
+
+        act_export_foam = QAction("&Export OpenFOAM Dictionaries", self)
+        act_export_foam.triggered.connect(self.action_generate_case)
+        file_menu.addAction(act_export_foam)
+
+        file_menu.addSeparator()
+
+        act_exit = QAction("E&xit", self)
+        act_exit.setShortcut(QKeySequence.Quit)
+        act_exit.triggered.connect(self.close)
+        file_menu.addAction(act_exit)
+
+        # --- Edit Menu ---
+        edit_menu = menu_bar.addMenu("&Edit")
+
+        self.act_undo = QAction("&Undo", self)
+        self.act_undo.setShortcut(QKeySequence.Undo)
+        self.act_undo.triggered.connect(self.action_undo)
+        self.act_undo.setEnabled(False)
+        edit_menu.addAction(self.act_undo)
+
+        self.act_redo = QAction("&Redo", self)
+        self.act_redo.setShortcut(QKeySequence.Redo)
+        self.act_redo.triggered.connect(self.action_redo)
+        self.act_redo.setEnabled(False)
+        edit_menu.addAction(self.act_redo)
+
+        # --- Mesh Menu ---
+        mesh_menu = menu_bar.addMenu("&Mesh")
+        act_build_mesh = QAction("Build &Gmsh Tetrahedral Mesh", self)
+        act_build_mesh.triggered.connect(self.action_build_mesh)
+        mesh_menu.addAction(act_build_mesh)
+
+        # --- Solver Menu ---
+        solver_menu = menu_bar.addMenu("&Study")
+        act_run = QAction("&Run simpleFoam", self)
+        act_run.setShortcut("F5")
+        act_run.triggered.connect(self.action_run_solver)
+        solver_menu.addAction(act_run)
+
+        act_stop = QAction("&Stop Solver", self)
+        act_stop.setShortcut("Shift+F5")
+        act_stop.triggered.connect(self.action_stop_solver)
+        solver_menu.addAction(act_stop)
+
+    def _init_toolbar(self):
+        toolbar = QToolBar("Main Controls", self)
+        toolbar.setIconSize(QSize(18, 18))
+        self.addToolBar(Qt.TopToolBarArea, toolbar)
+
+        action_gen = QAction("⚡ Generate Dictionaries", self)
+        action_gen.setToolTip("Export 0/, constant/, system/ OpenFOAM dictionaries")
+        action_gen.triggered.connect(self.action_generate_case)
+        toolbar.addAction(action_gen)
+
+        action_mesh = QAction("🕸️ Build Mesh", self)
+        action_mesh.setToolTip("Generate 3D volume mesh using Gmsh / blockMesh")
+        action_mesh.triggered.connect(self.action_build_mesh)
+        toolbar.addAction(action_mesh)
+
+        toolbar.addSeparator()
+
+        self.action_run = QAction("▶ Run simpleFoam", self)
+        self.action_run.setToolTip("Execute CFD solver and stream live residuals")
+        self.action_run.triggered.connect(self.action_run_solver)
+        toolbar.addAction(self.action_run)
+
+        self.action_stop = QAction("⏹ Stop", self)
+        self.action_stop.setEnabled(False)
+        self.action_stop.triggered.connect(self.action_stop_solver)
+        toolbar.addAction(self.action_stop)
+
+        toolbar.addSeparator()
+
+        action_post = QAction("📊 Velocity (U) Slice", self)
+        action_post.triggered.connect(lambda: self.viewport.mode_combo.setCurrentIndex(2))
+        toolbar.addAction(action_post)
+
+        action_press = QAction("🔴 Pressure (p) Slice", self)
+        action_press.triggered.connect(lambda: self.viewport.mode_combo.setCurrentIndex(3))
+        toolbar.addAction(action_press)
+
+        action_stream = QAction("🌀 Streamlines", self)
+        action_stream.triggered.connect(lambda: self.viewport.mode_combo.setCurrentIndex(4))
+        toolbar.addAction(action_stream)
+
+    def _init_connections(self):
+        self.model_tree.node_selected.connect(self._on_tree_selected)
+        self.property_panel.model_modified.connect(self._on_model_modified)
+
+        # Runner signals
+        self.runner.log_received.connect(self._on_log_received)
+        self.runner.residual_updated.connect(self.residual_plot.add_residual_point)
+        self.runner.status_changed.connect(self.status_bar.showMessage)
+        self.runner.finished.connect(self._on_solver_finished)
+
+    def _on_tree_selected(self, category: str, key: str):
+        self.property_panel.show_node_properties(category, key)
+        if category == "boundary":
+            self.viewport.highlight_patch(key)
+        elif category == "results":
+            if key == "velocity":
+                self.viewport.mode_combo.setCurrentIndex(2)
+            elif key == "pressure":
+                self.viewport.mode_combo.setCurrentIndex(3)
+            elif key == "streamlines":
+                self.viewport.mode_combo.setCurrentIndex(4)
+
+    def _on_model_modified(self):
+        self.viewport.rebuild_scene_from_model(self.case_model)
+        self.model_tree.populate_from_model(self.case_model)
+        self._update_undo_redo_actions()
+
+    def _update_undo_redo_actions(self):
+        self.act_undo.setEnabled(self.command_stack.can_undo)
+        self.act_undo.setText(f"&Undo {self.command_stack.undo_text}" if self.command_stack.can_undo else "&Undo")
+        self.act_redo.setEnabled(self.command_stack.can_redo)
+        self.act_redo.setText(f"&Redo {self.command_stack.redo_text}" if self.command_stack.can_redo else "&Redo")
+
+    def action_undo(self):
+        cmd = self.command_stack.undo()
+        if cmd:
+            self.console.append(f"[Undo] {cmd.description}")
+            self._on_model_modified()
+
+    def action_redo(self):
+        cmd = self.command_stack.redo()
+        if cmd:
+            self.console.append(f"[Redo] {cmd.description}")
+            self._on_model_modified()
+
+    def action_new_case(self):
+        """Create a fresh default case."""
+        self.case_model = CaseModel()
+        self.current_project_file = None
+        self.property_panel.set_model(self.case_model)
+        self.model_tree.populate_from_model(self.case_model)
+        self.viewport.rebuild_scene_from_model(self.case_model)
+        self.status_bar.showMessage("Created new OpenFOAM study.")
+
+    def action_save_project(self):
+        """Save project to active .foamproj path or prompt for new."""
+        if self.current_project_file:
+            ProjectManager.save_project(self.case_model, self.current_project_file)
+            self.status_bar.showMessage(f"Saved: {self.current_project_file.name}")
+        else:
+            self.action_save_project_as()
+
+    def action_save_project_as(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save OpenFOAM Project", str(Path.cwd()), "OpenFOAM Project (*.foamproj)"
+        )
+        if path:
+            saved_path = ProjectManager.save_project(self.case_model, Path(path))
+            self.current_project_file = saved_path
+            self.setWindowTitle(f"OpenFOAM Studio - {saved_path.name}")
+            self.status_bar.showMessage(f"Saved project: {saved_path.name}")
+
+    def action_open_project(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Open OpenFOAM Project", str(Path.cwd()), "OpenFOAM Project (*.foamproj)"
+        )
+        if path:
+            try:
+                loaded = ProjectManager.load_project(Path(path))
+                self.case_model = loaded
+                self.current_project_file = Path(path)
+                self.property_panel.set_model(self.case_model)
+                self.model_tree.populate_from_model(self.case_model)
+                self.viewport.rebuild_scene_from_model(self.case_model)
+                self.setWindowTitle(f"OpenFOAM Studio - {self.current_project_file.name}")
+                self.status_bar.showMessage(f"Opened project: {self.current_project_file.name}")
+            except Exception as e:
+                QMessageBox.critical(self, "Error Loading Project", str(e))
+
+    def action_import_cad(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import CAD / Mesh File", str(Path.cwd()), "CAD Files (*.stl *.step *.stp *.iges)"
+        )
+        if path:
+            p = Path(path)
+            try:
+                if p.suffix.lower() == ".stl":
+                    mesh, patches = CADImporter.import_stl(p)
+                    self.console.append(f"[CAD] Loaded STL: {p.name} ({mesh.n_cells} triangles)")
+                    self.viewport.plotter.clear()
+                    self.viewport.plotter.add_mesh(mesh, color="#90CAF9", show_edges=True)
+                    self.viewport.plotter.reset_camera()
+                    self.status_bar.showMessage(f"Imported CAD: {p.name}")
+            except Exception as e:
+                QMessageBox.warning(self, "CAD Import Warning", f"Could not load CAD: {e}")
+
+    def action_generate_case(self):
+        """Export case directory structure."""
+        generator = CaseGenerator(self.case_model)
+        generated = generator.generate_case_files(self.case_output_dir)
+        self.console.append(f"\n[OpenFOAM Studio] Successfully exported {len(generated)} files to {self.case_output_dir}:\n")
+        for rel_path in generated:
+            self.console.append(f"  ✓ {rel_path}")
+        self.status_bar.showMessage(f"Case dictionaries generated in {self.case_output_dir.name}")
+        self.bottom_tabs.setCurrentIndex(1)
+
+    def action_build_mesh(self):
+        """Run Gmsh to generate 3D mesh file."""
+        self.status_bar.showMessage("Building 3D Gmsh volume mesh...")
+        self.action_generate_case()
+        msh_path = str(self.case_output_dir / "mesh.msh")
+        ok = MeshBuilder.generate_gmsh_mesh_file(self.case_model.geometry, msh_path)
+        if ok:
+            self.console.append(f"\n[Gmsh] Generated 3D tetrahedral mesh file: {msh_path}\n")
+            self.status_bar.showMessage("Mesh successfully built.")
+        else:
+            self.console.append("\n[Mesh] Using blockMesh generation pipeline.\n")
+
+    def action_run_solver(self):
+        """Start CFD solver execution."""
+        self.action_generate_case()
+        self.residual_plot.clear()
+        self.console.clear()
+        self.action_run.setEnabled(False)
+        self.action_stop.setEnabled(True)
+        self.bottom_tabs.setCurrentIndex(0)
+
+        self.runner.run_command(self.case_model.solver_settings.solver.value, self.case_output_dir)
+
+    def action_stop_solver(self):
+        self.runner.stop()
+        self.action_run.setEnabled(True)
+        self.action_stop.setEnabled(False)
+
+    def _on_log_received(self, text: str):
+        self.console.insertPlainText(text)
+        self.console.ensureCursorVisible()
+
+    def _on_solver_finished(self, exit_code: int, msg: str):
+        self.action_run.setEnabled(True)
+        self.action_stop.setEnabled(False)
+        self.status_bar.showMessage(f"Solver run completed. Results ready for inspection.")
+        self.viewport.mode_combo.setCurrentIndex(2)

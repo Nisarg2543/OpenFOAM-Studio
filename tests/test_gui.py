@@ -1,0 +1,51 @@
+"""Smoke tests for OpenFOAM Studio GUI widgets."""
+
+import os
+import unittest
+
+# Ensure off-screen rendering for automated test environment
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+os.environ["PYVISTA_OFF_SCREEN"] = "true"
+
+from PySide6.QtWidgets import QApplication
+from openfoam_studio.models.case_model import CaseModel
+from openfoam_studio.views.model_tree import ModelTreeWidget
+from openfoam_studio.views.property_panel import PropertyPanel
+from openfoam_studio.views.residual_plot import ResidualPlotWidget
+from openfoam_studio.core.log_parser import ResidualPoint
+
+
+class TestGUIWidgets(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_widgets_instantiation(self):
+        model = CaseModel()
+
+        # Model Tree
+        tree = ModelTreeWidget()
+        tree.populate_from_model(model)
+        self.assertIn("inlet", tree.boundary_items)
+
+        # Property Panel
+        panel = PropertyPanel()
+        panel.set_model(model)
+        panel.show_node_properties("boundary", "inlet")
+        panel.show_node_properties("fluid", "properties")
+        panel.show_node_properties("turbulence", "model")
+        panel.show_node_properties("geometry", "domain")
+        panel.show_node_properties("solver", "settings")
+
+        # Residual Plot
+        plot = ResidualPlotWidget()
+        plot.add_residual_point(ResidualPoint(time=1.0, residuals={"Ux": 0.5, "p": 0.2}))
+        plot.add_residual_point(ResidualPoint(time=2.0, residuals={"Ux": 0.1, "p": 0.05}))
+        self.assertIn("Ux", plot.curves)
+        self.assertIn("p", plot.curves)
+        plot.clear()
+
+
+if __name__ == "__main__":
+    unittest.main()

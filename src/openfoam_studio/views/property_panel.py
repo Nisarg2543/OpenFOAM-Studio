@@ -1,0 +1,289 @@
+"""Context-sensitive Property Settings Panel with Engineering Unit Support."""
+
+from typing import Optional
+from PySide6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit, QComboBox,
+    QDoubleSpinBox, QSpinBox, QLabel, QGroupBox, QScrollArea
+)
+from PySide6.QtCore import Signal
+
+from openfoam_studio.models.case_model import (
+    CaseModel, BoundaryCondition, BoundaryType, TurbulenceModelType, SolverType
+)
+from openfoam_studio.core.units import Units, UnitCategory
+from openfoam_studio.core.commands import CommandStack, ModifyBoundaryCommand, ModifyFluidCommand
+
+
+class PropertyPanel(QWidget):
+    """Dynamic inspector panel that shows settings for the selected tree node or patch."""
+
+    model_modified = Signal()
+
+    def __init__(self, parent: Optional[QWidget] = None, command_stack: Optional[CommandStack] = None):
+        super().__init__(parent)
+        self.current_model: Optional[CaseModel] = None
+        self.command_stack = command_stack or CommandStack()
+        self.active_category: str = "none"
+        self.active_key: str = "none"
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(6, 6, 6, 6)
+
+        # Title bar
+        self.title_label = QLabel("Settings")
+        self.title_label.setStyleSheet("font-weight: bold; font-size: 13px; color: #FFF; padding-bottom: 4px;")
+        layout.addWidget(self.title_label)
+
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
+
+        self.container = QWidget()
+        self.container_layout = QVBoxLayout(self.container)
+        self.container_layout.setContentsMargins(0, 0, 0, 0)
+
+        self.scroll.setWidget(self.container)
+        layout.addWidget(self.scroll)
+
+    def set_model(self, model: CaseModel):
+        self.current_model = model
+
+    def show_node_properties(self, category: str, key: str):
+        """Re-render the property panel for the selected node."""
+        self.active_category = category
+        self.active_key = key
+
+        while self.container_layout.count():
+            item = self.container_layout.takeAt(0)
+            widget = item.widget()
+            if widget:
+                widget.deleteLater()
+
+        if not self.current_model:
+            return
+
+        if category == "boundary":
+            self._build_boundary_panel(key)
+        elif category == "fluid":
+            self._build_fluid_panel()
+        elif category == "turbulence":
+            self._build_turbulence_panel()
+        elif category == "geometry":
+            self._build_geometry_panel()
+        elif category == "solver":
+            self._build_solver_panel()
+        else:
+            self.title_label.setText("Case Overview")
+            lbl = QLabel(f"Project: {self.current_model.case_name}\nStatus: Ready to mesh & solve.")
+            lbl.setStyleSheet("color: #AAA;")
+            self.container_layout.addWidget(lbl)
+            self.container_layout.addStretch()
+
+    def _build_boundary_panel(self, patch_name: str):
+        bc = self.current_model.boundaries.get(patch_name)
+        if not bc:
+            return
+
+        self.title_label.setText(f"Boundary: {patch_name}")
+        box = QGroupBox("Patch Parameters")
+        form = QFormLayout(box)
+
+        # Type selector
+        type_combo = QComboBox()
+        for btype in BoundaryType:
+            type_combo.addItem(btype.value, btype)
+        type_combo.setCurrentText(bc.btype.value)
+
+        def on_type_changed(idx):
+            bc.btype = type_combo.currentData()
+            self.model_modified.emit()
+            self._build_boundary_panel(patch_name)
+        type_combo.currentIndexChanged.connect(on_type_changed)
+        form.addRow("Type:", type_combo)
+
+        # Velocity controls with Unit Converter dropdown
+        if bc.btype in [BoundaryType.VELOCITY_INLET, BoundaryType.PRESSURE_OUTLET]:
+            for axis_idx, axis_name in enumerate(["Ux", "Uy"]):
+                row = QHBoxLayout()
+                spin = QDoubleSpinBox()
+                spin.setRange(-2000.0, 2000.0)
+                spin.setValue(bc.velocity[axis_idx])
+
+                u_unit = QComboBox()
+                u_unit.addItems(Units.available_units(UnitCategory.VELOCITY))
+
+                def make_u_handler(a_idx=axis_idx, sp=spin, unit_cb=u_unit):
+                    def on_val_change():
+                        si_val = Units.to_si(sp.value(), unit_cb.currentText(), UnitCategory.VELOCITY)
+                        self._update_velocity(bc, a_idx, si_val)
+                    return on_val_change
+
+                handler = make_u_handler()
+                spin.valueChanged.connect(handler)
+                u_unit.currentIndexChanged.connect(handler)
+
+                row.addWidget(spin)
+                row.addWidget(u_unit)
+                form.addRow(f"Velocity {axis_name}:", row)
+
+        # Pressure controls with Unit Converter dropdown
+        if bc.btype == BoundaryType.PRESSURE_OUTLET:
+            row_p = QHBoxLayout()
+            p_spin = QDoubleSpinBox()
+            p_spin.setRange(-1e8, 1e8)
+            p_spin.setValue(bc.pressure)
+
+            p_unit = QComboBox()
+            p_unit.addItems(Units.available_units(UnitCategory.PRESSURE))
+
+            def on_p_change():
+                si_p = Units.to_si(p_spin.value(), p_unit.currentText(), UnitCategory.PRESSURE)
+                bc.pressure = si_p
+                self.model_modified.emit()
+
+            p_spin.valueChanged.connect(on_p_change)
+            p_unit.currentIndexChanged.connect(on_p_change)
+
+            row_p.addWidget(p_spin)
+            row_p.addWidget(p_unit)
+            form.addRow("Pressure (p):", row_p)
+
+        # Turbulence inlet specs
+        if bc.btype == BoundaryType.VELOCITY_INLET:
+            turb_box = QGroupBox("Inlet Turbulence")
+            turb_form = QFormLayout(turb_box)
+
+            ti_spin = QDoubleSpinBox()
+            ti_spin.setRange(0.001, 0.50)
+            ti_spin.setSingleStep(0.01)
+            ti_spin.setValue(bc.turbulent_intensity)
+            ti_spin.setSuffix(" (5%)")
+            ti_spin.valueChanged.connect(lambda v: setattr(bc, "turbulent_intensity", v))
+            turb_form.addRow("Intensity (I):", ti_spin)
+
+            tl_spin = QDoubleSpinBox()
+            tl_spin.setRange(0.0001, 10.0)
+            tl_spin.setValue(bc.turbulent_length_scale)
+            tl_spin.setSuffix(" m")
+            tl_spin.valueChanged.connect(lambda v: setattr(bc, "turbulent_length_scale", v))
+            turb_form.addRow("Length scale (L):", tl_spin)
+
+            self.container_layout.addWidget(turb_box)
+
+        self.container_layout.addWidget(box)
+        self.container_layout.addStretch()
+
+    def _update_velocity(self, bc: BoundaryCondition, index: int, val: float):
+        vel = list(bc.velocity)
+        vel[index] = val
+        bc.velocity = (vel[0], vel[1], vel[2])
+        self.model_modified.emit()
+
+    def _build_fluid_panel(self):
+        self.title_label.setText("Fluid Properties")
+        box = QGroupBox("Incompressible Medium")
+        form = QFormLayout(box)
+
+        fluid = self.current_model.fluid
+
+        nu_spin = QDoubleSpinBox()
+        nu_spin.setDecimals(8)
+        nu_spin.setRange(1e-8, 1.0)
+        nu_spin.setValue(fluid.kinematic_viscosity)
+        nu_spin.setSuffix(" m²/s")
+        nu_spin.valueChanged.connect(lambda v: setattr(fluid, "kinematic_viscosity", v))
+        form.addRow("Kinematic Viscosity (ν):", nu_spin)
+
+        rho_spin = QDoubleSpinBox()
+        rho_spin.setRange(0.01, 20000.0)
+        rho_spin.setValue(fluid.density)
+        rho_spin.setSuffix(" kg/m³")
+        rho_spin.valueChanged.connect(lambda v: setattr(fluid, "density", v))
+        form.addRow("Density (ρ):", rho_spin)
+
+        self.container_layout.addWidget(box)
+        self.container_layout.addStretch()
+
+    def _build_turbulence_panel(self):
+        self.title_label.setText("Turbulence Model")
+        box = QGroupBox("Model Selection")
+        form = QFormLayout(box)
+
+        combo = QComboBox()
+        for model in TurbulenceModelType:
+            combo.addItem(model.value, model)
+        combo.setCurrentText(self.current_model.turbulence_model.value)
+
+        def on_turb_change(idx):
+            self.current_model.turbulence_model = combo.currentData()
+            self.model_modified.emit()
+        combo.currentIndexChanged.connect(on_turb_change)
+
+        form.addRow("Model Type:", combo)
+        self.container_layout.addWidget(box)
+        self.container_layout.addStretch()
+
+    def _build_geometry_panel(self):
+        self.title_label.setText("Domain Geometry")
+        box = QGroupBox("Channel & Obstacle Dimensions")
+        form = QFormLayout(box)
+
+        geom = self.current_model.geometry
+
+        l_spin = QDoubleSpinBox()
+        l_spin.setRange(0.1, 100.0)
+        l_spin.setValue(geom.length)
+        l_spin.setSuffix(" m")
+        l_spin.valueChanged.connect(lambda v: self._update_geom("length", v))
+        form.addRow("Channel Length:", l_spin)
+
+        h_spin = QDoubleSpinBox()
+        h_spin.setRange(0.05, 50.0)
+        h_spin.setValue(geom.height)
+        h_spin.setSuffix(" m")
+        h_spin.valueChanged.connect(lambda v: self._update_geom("height", v))
+        form.addRow("Channel Height:", h_spin)
+
+        r_spin = QDoubleSpinBox()
+        r_spin.setRange(0.0, 10.0)
+        r_spin.setValue(geom.obstacle_radius)
+        r_spin.setSuffix(" m")
+        r_spin.valueChanged.connect(lambda v: self._update_geom("obstacle_radius", v))
+        form.addRow("Obstacle Radius:", r_spin)
+
+        self.container_layout.addWidget(box)
+        self.container_layout.addStretch()
+
+    def _update_geom(self, field: str, value: float):
+        setattr(self.current_model.geometry, field, value)
+        self.model_modified.emit()
+
+    def _build_solver_panel(self):
+        self.title_label.setText("Study & Solvers")
+        box = QGroupBox("OpenFOAM Solver Settings")
+        form = QFormLayout(box)
+
+        sol = self.current_model.solver_settings
+
+        solver_combo = QComboBox()
+        for s in SolverType:
+            solver_combo.addItem(s.value, s)
+        solver_combo.setCurrentText(sol.solver.value)
+        solver_combo.currentIndexChanged.connect(lambda idx: setattr(sol, "solver", solver_combo.currentData()))
+        form.addRow("Solver:", solver_combo)
+
+        iter_spin = QSpinBox()
+        iter_spin.setRange(10, 100000)
+        iter_spin.setValue(int(sol.end_time))
+        iter_spin.valueChanged.connect(lambda v: setattr(sol, "end_time", float(v)))
+        form.addRow("Iterations / End Time:", iter_spin)
+
+        tol_spin = QDoubleSpinBox()
+        tol_spin.setDecimals(6)
+        tol_spin.setRange(1e-8, 0.1)
+        tol_spin.setValue(sol.convergence_tolerance_p)
+        tol_spin.valueChanged.connect(lambda v: setattr(sol, "convergence_tolerance_p", v))
+        form.addRow("Convergence Tol (p):", tol_spin)
+
+        self.container_layout.addWidget(box)
+        self.container_layout.addStretch()

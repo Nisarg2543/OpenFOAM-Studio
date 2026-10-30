@@ -1,0 +1,138 @@
+"""Tests for OpenFOAM Studio core engine, persistence, units, and commands."""
+
+import unittest
+import tempfile
+from pathlib import Path
+
+from openfoam_studio.models.case_model import (
+    CaseModel, BoundaryCondition, BoundaryType, TurbulenceModelType, SolverType, FluidProperties
+)
+from openfoam_studio.core.generator import CaseGenerator
+from openfoam_studio.core.log_parser import OpenFOAMLogParser
+from openfoam_studio.core.mesh_builder import MeshBuilder
+from openfoam_studio.core.units import Units, UnitCategory
+from openfoam_studio.core.project_manager import ProjectManager
+from openfoam_studio.core.commands import CommandStack, ModifyBoundaryCommand, ModifyFluidCommand
+from openfoam_studio.core.docker_runner import DockerRunner
+
+
+class TestOpenFOAMStudioCore(unittest.TestCase):
+
+    def test_case_model_initialization(self):
+        model = CaseModel()
+        self.assertEqual(model.case_name, "Cavity_Or_Channel_Study")
+        self.assertIn("inlet", model.boundaries)
+        self.assertIn("outlet", model.boundaries)
+        self.assertEqual(model.boundaries["inlet"].btype, BoundaryType.VELOCITY_INLET)
+        self.assertEqual(model.boundaries["inlet"].velocity, (1.0, 0.0, 0.0))
+
+    def test_case_generator(self):
+        model = CaseModel()
+        generator = CaseGenerator(model)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            out_path = Path(tmp_dir)
+            files = generator.generate_case_files(out_path)
+
+            expected_files = [
+                "0/U", "0/p", "0/k", "0/omega", "0/nut",
+                "constant/transportProperties", "constant/turbulenceProperties",
+                "system/controlDict", "system/fvSchemes", "system/fvSolution",
+                "system/blockMeshDict"
+            ]
+            for ef in expected_files:
+                self.assertIn(ef, files)
+                self.assertTrue((out_path / ef).exists())
+
+            # Verify contents of 0/U
+            u_content = (out_path / "0/U").read_text()
+            self.assertIn("fixedValue;", u_content)
+            self.assertIn("uniform (1.0 0.0 0.0);", u_content)
+            self.assertIn("inletOutlet;", u_content)
+            self.assertIn("noSlip;", u_content)
+
+            # Verify contents of system/controlDict
+            ctrl_content = (out_path / "system/controlDict").read_text()
+            self.assertIn("application     simpleFoam;", ctrl_content)
+
+    def test_log_parser(self):
+        parser = OpenFOAMLogParser()
+        log_sample = [
+            "Time = 42\n",
+            "smoothSolver:  Solving for Ux, Initial residual = 0.054321, Final residual = 0.001, No Iterations 5\n",
+            "smoothSolver:  Solving for Uy, Initial residual = 0.012345, Final residual = 0.0005, No Iterations 5\n",
+            "GAMG:  Solving for p, Initial residual = 0.098765, Final residual = 0.002, No Iterations 10\n",
+            "ExecutionTime = 1.25 s  ClockTime = 1 s\n",
+            "Time = 43\n"
+        ]
+
+        completed_point = None
+        for line in log_sample:
+            pt = parser.parse_line(line)
+            if pt:
+                completed_point = pt
+
+        self.assertIsNotNone(completed_point)
+        self.assertEqual(completed_point.time, 42.0)
+        self.assertAlmostEqual(completed_point.residuals["Ux"], 0.054321)
+        self.assertAlmostEqual(completed_point.residuals["Uy"], 0.012345)
+        self.assertAlmostEqual(completed_point.residuals["p"], 0.098765)
+
+    def test_unit_conversions(self):
+        # Velocity conversions
+        self.assertAlmostEqual(Units.to_si(72.0, "km/h", UnitCategory.VELOCITY), 20.0)
+        self.assertAlmostEqual(Units.from_si(20.0, "km/h", UnitCategory.VELOCITY), 72.0)
+        self.assertAlmostEqual(Units.to_si(1.0, "m/s", UnitCategory.VELOCITY), 1.0)
+
+        # Pressure conversions
+        self.assertAlmostEqual(Units.to_si(1.0, "bar", UnitCategory.PRESSURE), 100000.0)
+        self.assertAlmostEqual(Units.to_si(1.0, "kPa", UnitCategory.PRESSURE), 1000.0)
+
+        # Length conversions
+        self.assertAlmostEqual(Units.to_si(500.0, "mm", UnitCategory.LENGTH), 0.5)
+
+    def test_project_manager_persistence(self):
+        model = CaseModel(case_name="Aerodynamics_Airfoil_Test")
+        model.boundaries["inlet"].velocity = (25.0, 2.0, 0.0)
+        model.fluid.density = 1000.0  # Water test
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            proj_file = Path(tmp_dir) / "test_case.foamproj"
+            saved_file = ProjectManager.save_project(model, proj_file)
+            self.assertTrue(saved_file.exists())
+
+            loaded_model = ProjectManager.load_project(saved_file)
+            self.assertEqual(loaded_model.case_name, "Aerodynamics_Airfoil_Test")
+            self.assertEqual(loaded_model.boundaries["inlet"].velocity, (25.0, 2.0, 0.0))
+            self.assertEqual(loaded_model.fluid.density, 1000.0)
+
+    def test_command_undo_redo(self):
+        model = CaseModel()
+        stack = CommandStack()
+
+        # Modify boundary via command
+        new_bc = BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(50.0, 0.0, 0.0))
+        cmd = ModifyBoundaryCommand(model, "inlet", new_bc)
+
+        stack.execute(cmd)
+        self.assertEqual(model.boundaries["inlet"].velocity, (50.0, 0.0, 0.0))
+        self.assertTrue(stack.can_undo)
+
+        # Undo
+        stack.undo()
+        self.assertEqual(model.boundaries["inlet"].velocity, (1.0, 0.0, 0.0))
+        self.assertTrue(stack.can_redo)
+
+        # Redo
+        stack.redo()
+        self.assertEqual(model.boundaries["inlet"].velocity, (50.0, 0.0, 0.0))
+
+    def test_docker_runner_command_generation(self):
+        case_dir = Path("/tmp/foam_test")
+        cmd = DockerRunner.get_container_command("simpleFoam", case_dir, args=["-parallel"])
+        self.assertIn("run", cmd)
+        self.assertIn("-v", cmd)
+        self.assertIn("simpleFoam -parallel", cmd[-1])
+
+
+if __name__ == "__main__":
+    unittest.main()
