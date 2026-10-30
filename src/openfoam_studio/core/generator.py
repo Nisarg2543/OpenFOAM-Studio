@@ -194,6 +194,138 @@ boundaryField
 // ************************************************************************* //
 """
 
+T_TEMPLATE = HEADER_TEMPLATE + """
+dimensions      [0 0 0 1 0 0 0];
+
+internalField   uniform {{ t_internal }};
+
+boundaryField
+{
+{% for name, bc in boundaries.items() %}
+    {{ name }}
+    {
+    {% if bc.btype == "velocityInlet" %}
+        type            fixedValue;
+        value           uniform {{ bc.temperature }};
+    {% elif bc.btype == "pressureOutlet" %}
+        type            inletOutlet;
+        inletValue      uniform {{ t_internal }};
+        value           uniform {{ bc.temperature }};
+    {% elif bc.btype == "noSlipWall" or bc.btype == "slipWall" %}
+        type            zeroGradient;
+    {% elif bc.btype == "empty" %}
+        type            empty;
+    {% elif bc.btype == "symmetry" %}
+        type            symmetry;
+    {% else %}
+        type            zeroGradient;
+    {% endif %}
+    }
+{% endfor %}
+}
+
+// ************************************************************************* //
+"""
+
+G_TEMPLATE = HEADER_TEMPLATE + """
+dimensions      [0 1 -2 0 0 0 0];
+value           ( 0 -9.81 0 );
+
+// ************************************************************************* //
+"""
+
+SNAPPY_HEX_MESH_DICT_TEMPLATE = HEADER_TEMPLATE + """
+castellatedMesh true;
+snap            true;
+addLayers       {{ add_layers }};
+
+geometry
+{
+{% if cad_file %}
+    {{ cad_name }}
+    {
+        type triSurfaceMesh;
+        file "{{ cad_file }}";
+    }
+{% endif %}
+}
+
+castellatedMeshControls
+{
+    maxLocalCells 1000000;
+    maxGlobalCells 2000000;
+    minRefinementCells 10;
+    nCellsBetweenLevels 3;
+
+    features
+    (
+    );
+
+    refinementSurfaces
+    {
+    }
+
+    resolveFeatureAngle 30;
+
+    refinementRegions
+    {
+    }
+
+    locationInMesh ({{ loc_in_mesh[0] }} {{ loc_in_mesh[1] }} {{ loc_in_mesh[2] }});
+    allowFreeStandingZoneFaces true;
+}
+
+snapControls
+{
+    nSmoothPatch 3;
+    tolerance 2.0;
+    nSolveIter 30;
+    nRelaxIter 5;
+    nFeatureSnapIter 10;
+}
+
+addLayersControls
+{
+    relativeSizes true;
+    layers
+    {
+{% for patch in bl_patches %}
+        "{{ patch }}"
+        {
+            nSurfaceLayers {{ bl_num_layers }};
+        }
+{% endfor %}
+    }
+
+    expansionRatio {{ bl_expansion_ratio }};
+    finalLayerThickness {{ bl_final_thickness }};
+    minThickness 0.1;
+    nGrow 0;
+}
+
+meshQualityControls
+{
+    maxNonOrtho 65;
+    maxBoundarySkewness 20;
+    maxInternalSkewness 4;
+    maxConcave 80;
+    minVol 1e-13;
+    minTetQuality 1e-30;
+    minArea -1;
+    minTwist 0.02;
+    minDeterminant 0.001;
+    minFaceWeight 0.02;
+    minVolRatio 0.01;
+    minTriangleTwist -1;
+    nSmoothScale 4;
+    errorReduction 0.75;
+}
+
+mergeTolerance 1e-6;
+
+// ************************************************************************* //
+"""
+
 TRANSPORT_PROPERTIES_TEMPLATE = HEADER_TEMPLATE + """
 transportModel  Newtonian;
 
@@ -256,8 +388,30 @@ functions
         libs            ("libutilityFunctionObjects.so");
         writeControl    timeStep;
         writeInterval   1;
-        fields          (p U k omega);
+        fields          (p U k omega T);
     }
+{% if force_coeffs_enabled %}
+    forceCoeffs1
+    {
+        type            forceCoeffs;
+        libs            ("libforces.so");
+        writeControl    timeStep;
+        writeInterval   1;
+        patches         ({{ force_patches|join(' ') }});
+        pName           p;
+        UName           U;
+        log             true;
+        rho             rhoInf;
+        rhoInf          {{ rho_ref }};
+        CofG            ({{ cofg[0] }} {{ cofg[1] }} {{ cofg[2] }});
+        liftDir         ({{ lift_dir[0] }} {{ lift_dir[1] }} {{ lift_dir[2] }});
+        dragDir         ({{ drag_dir[0] }} {{ drag_dir[1] }} {{ drag_dir[2] }});
+        pitchAxis       ({{ pitch_axis[0] }} {{ pitch_axis[1] }} {{ pitch_axis[2] }});
+        magUInf         {{ mag_u_inf }};
+        lRef            {{ l_ref }};
+        Aref            {{ a_ref }};
+    }
+{% endif %}
 }
 
 // ************************************************************************* //
@@ -436,15 +590,18 @@ class CaseGenerator:
             loader=DictLoader({
                 "0/U": U_TEMPLATE,
                 "0/p": P_TEMPLATE,
+                "0/T": T_TEMPLATE,
                 "0/k": K_TEMPLATE,
                 "0/omega": OMEGA_TEMPLATE,
                 "0/nut": NUT_TEMPLATE,
+                "constant/g": G_TEMPLATE,
                 "constant/transportProperties": TRANSPORT_PROPERTIES_TEMPLATE,
                 "constant/turbulenceProperties": TURBULENCE_PROPERTIES_TEMPLATE,
                 "system/controlDict": CONTROL_DICT_TEMPLATE,
                 "system/fvSchemes": FV_SCHEMES_TEMPLATE,
                 "system/fvSolution": FV_SOLUTION_TEMPLATE,
                 "system/blockMeshDict": BLOCK_MESH_DICT_TEMPLATE,
+                "system/snappyHexMeshDict": SNAPPY_HEX_MESH_DICT_TEMPLATE,
             }),
             autoescape=select_autoescape([])
         )
@@ -475,11 +632,13 @@ class CaseGenerator:
                 "btype": bc.btype.value,
                 "velocity": bc.velocity,
                 "pressure": bc.pressure,
+                "temperature": bc.temperature,
                 "k_val": k_val,
                 "omega_val": omega_val
             }
 
         is_turbulent = self.model.turbulence_model != TurbulenceModelType.LAMINAR
+        is_thermal = self.model.solver_settings.solver == SolverType.BUOYANT_SIMPLE_FOAM
 
         files_to_render = [
             ("0/U", "volVectorField", "0", "U", {
@@ -502,7 +661,17 @@ class CaseGenerator:
                 "start_time": self.model.solver_settings.start_time,
                 "end_time": self.model.solver_settings.end_time,
                 "delta_t": self.model.solver_settings.delta_t,
-                "write_interval": self.model.solver_settings.write_interval
+                "write_interval": self.model.solver_settings.write_interval,
+                "force_coeffs_enabled": self.model.force_coeffs.enabled,
+                "force_patches": self.model.force_coeffs.patches,
+                "rho_ref": self.model.force_coeffs.rho_ref,
+                "cofg": self.model.force_coeffs.cof_g,
+                "lift_dir": self.model.force_coeffs.lift_dir,
+                "drag_dir": self.model.force_coeffs.drag_dir,
+                "pitch_axis": self.model.force_coeffs.pitch_axis,
+                "mag_u_inf": self.model.force_coeffs.mag_u_inf,
+                "l_ref": self.model.force_coeffs.l_ref,
+                "a_ref": self.model.force_coeffs.a_ref,
             }),
             ("system/fvSchemes", "dictionary", "system", "fvSchemes", {}),
             ("system/fvSolution", "dictionary", "system", "fvSolution", {
@@ -518,8 +687,27 @@ class CaseGenerator:
                 "cells_x": self.model.geometry.mesh_cells_x,
                 "cells_y": self.model.geometry.mesh_cells_y,
                 "cells_z": self.model.geometry.mesh_cells_z,
+            }),
+            ("system/snappyHexMeshDict", "dictionary", "system", "snappyHexMeshDict", {
+                "add_layers": "true" if self.model.geometry.boundary_layers.enabled else "false",
+                "cad_file": self.model.geometry.cad_file_path or "",
+                "cad_name": "cadGeometry",
+                "loc_in_mesh": (self.model.geometry.length * 0.1, self.model.geometry.height * 0.1, self.model.geometry.depth * 0.5),
+                "bl_patches": ["obstacle", "topWall", "bottomWall"],
+                "bl_num_layers": self.model.geometry.boundary_layers.num_layers,
+                "bl_expansion_ratio": self.model.geometry.boundary_layers.expansion_ratio,
+                "bl_final_thickness": self.model.geometry.boundary_layers.final_layer_thickness_ratio,
             })
         ]
+
+        if is_thermal:
+            files_to_render.extend([
+                ("0/T", "volScalarField", "0", "T", {
+                    "boundaries": bc_view,
+                    "t_internal": self.model.fluid.reference_temperature
+                }),
+                ("constant/g", "uniformDimensionedVectorField", "constant", "g", {}),
+            ])
 
         if is_turbulent:
             files_to_render.extend([

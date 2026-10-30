@@ -17,10 +17,10 @@ class TurbulenceModelType(str, Enum):
 
 
 class SolverType(str, Enum):
-    SIMPLE_FOAM = "simpleFoam"      # Steady-state incompressible
-    PIMPLE_FOAM = "pimpleFoam"      # Transient incompressible
-    PISO_FOAM = "pisoFoam"          # Fast transient incompressible
-    RHO_SIMPLE_FOAM = "rhoSimpleFoam" # Steady-state compressible
+    SIMPLE_FOAM = "simpleFoam"              # Steady-state incompressible isothermal
+    PIMPLE_FOAM = "pimpleFoam"              # Transient incompressible
+    BUOYANT_SIMPLE_FOAM = "buoyantSimpleFoam" # Steady-state natural convection & heat transfer
+    RHO_SIMPLE_FOAM = "rhoSimpleFoam"       # Steady-state compressible
 
 
 class BoundaryType(str, Enum):
@@ -29,7 +29,22 @@ class BoundaryType(str, Enum):
     NO_SLIP_WALL = "noSlipWall"
     SLIP_WALL = "slipWall"
     SYMMETRY = "symmetry"
-    EMPTY_2D = "empty"             # For 2D simulations in OpenFOAM
+    EMPTY_2D = "empty"                     # For 2D simulations in OpenFOAM
+
+
+@dataclass
+class ForceCoeffsSettings:
+    """Aerodynamic forces and moment coefficients calculation settings."""
+    enabled: bool = True
+    patches: List[str] = field(default_factory=lambda: ["obstacle"])
+    lift_dir: Tuple[float, float, float] = (0.0, 1.0, 0.0)
+    drag_dir: Tuple[float, float, float] = (1.0, 0.0, 0.0)
+    pitch_axis: Tuple[float, float, float] = (0.0, 0.0, 1.0)
+    mag_u_inf: float = 1.0        # Freestream velocity (m/s)
+    l_ref: float = 0.1            # Reference length (m)
+    a_ref: float = 0.01           # Reference area (m^2)
+    rho_ref: float = 1.225        # Reference density (kg/m^3)
+    cof_g: Tuple[float, float, float] = (0.5, 0.25, 0.05)  # Center of rotation
 
 
 @dataclass
@@ -43,6 +58,9 @@ class BoundaryCondition:
     
     # Pressure parameters (m^2/s^2 for kinematic pressure, or Pa)
     pressure: float = 0.0
+
+    # Temperature parameters (Kelvin) for thermal CFD
+    temperature: float = 300.0   # K
     
     # Turbulence inlet specs (auto-calculated or manual)
     turbulent_intensity: float = 0.05  # 5% default
@@ -54,7 +72,6 @@ class BoundaryCondition:
         """Compute estimated k and omega from intensity and length scale."""
         u_mag = max(abs(ref_velocity), 1e-4)
         k = 1.5 * (u_mag * self.turbulent_intensity) ** 2
-        # C_mu = 0.09
         l = max(self.turbulent_length_scale, 1e-4)
         omega = (k ** 0.5) / (0.09 ** 0.25 * l)
         return k, omega
@@ -62,10 +79,24 @@ class BoundaryCondition:
 
 @dataclass
 class FluidProperties:
-    """Incompressible fluid properties."""
+    """Incompressible & thermal fluid properties."""
     name: str = "Air (standard)"
     kinematic_viscosity: float = 1.5e-5  # nu [m^2/s]
     density: float = 1.225              # rho [kg/m^3]
+    prandtl_number: float = 0.71        # Pr
+    turbulent_prandtl: float = 0.85     # Pr_t
+    thermal_expansion_beta: float = 3.3e-3 # 1/K (approx 1/T_ref for ideal gas)
+    reference_temperature: float = 300.0   # T_ref [K]
+
+
+@dataclass
+class BoundaryLayerSettings:
+    """Viscous boundary layer inflation parameters for snappyHexMesh."""
+    enabled: bool = True
+    target_yplus: float = 30.0          # Target y+ (30-100 for wall functions, ~1 for resolved)
+    num_layers: int = 5
+    expansion_ratio: float = 1.2
+    final_layer_thickness_ratio: float = 0.5
 
 
 @dataclass
@@ -80,22 +111,24 @@ class SolverSettings:
     convergence_tolerance_u: float = 1e-4
     convergence_tolerance_k: float = 1e-4
     convergence_tolerance_omega: float = 1e-4
+    convergence_tolerance_t: float = 1e-4
     num_processors: int = 1             # Parallel decomposition
 
 
 @dataclass
 class GeometryConfig:
-    """Specification of the geometric domain."""
-    domain_type: str = "channel_with_obstacle"  # 'channel', 'step', 'obstacle', 'custom_cad'
+    """Specification of the geometric domain and meshing."""
+    domain_type: str = "channel_with_obstacle"
     length: float = 2.0   # x
     height: float = 0.5   # y
-    depth: float = 0.1    # z (thickness)
+    depth: float = 0.1    # z
     obstacle_x: float = 0.5
     obstacle_y: float = 0.25
     obstacle_radius: float = 0.05
     mesh_cells_x: int = 80
     mesh_cells_y: int = 30
     mesh_cells_z: int = 1
+    boundary_layers: BoundaryLayerSettings = field(default_factory=BoundaryLayerSettings)
     cad_file_path: Optional[str] = None
 
 
@@ -108,6 +141,7 @@ class CaseModel:
     fluid: FluidProperties = field(default_factory=FluidProperties)
     turbulence_model: TurbulenceModelType = TurbulenceModelType.K_OMEGA_SST
     solver_settings: SolverSettings = field(default_factory=SolverSettings)
+    force_coeffs: ForceCoeffsSettings = field(default_factory=ForceCoeffsSettings)
     boundaries: Dict[str, BoundaryCondition] = field(default_factory=dict)
 
     def __post_init__(self):

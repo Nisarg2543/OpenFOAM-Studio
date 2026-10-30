@@ -14,12 +14,14 @@ from openfoam_studio.views.model_tree import ModelTreeWidget
 from openfoam_studio.views.viewport_3d import Viewport3D
 from openfoam_studio.views.property_panel import PropertyPanel
 from openfoam_studio.views.residual_plot import ResidualPlotWidget
+from openfoam_studio.views.force_plot import ForcePlotWidget
 from openfoam_studio.core.generator import CaseGenerator
 from openfoam_studio.core.mesh_builder import MeshBuilder
 from openfoam_studio.core.runner import OpenFOAMRunner
 from openfoam_studio.core.project_manager import ProjectManager
 from openfoam_studio.core.commands import CommandStack
 from openfoam_studio.core.cad_importer import CADImporter
+from openfoam_studio.core.yplus_calculator import YPlusCalculator
 
 
 class MainWindow(QMainWindow):
@@ -140,7 +142,7 @@ class MainWindow(QMainWindow):
         self.prop_dock.setMinimumWidth(330)
         self.addDockWidget(Qt.RightDockWidgetArea, self.prop_dock)
 
-        # 4. Bottom Dock: Tabs (Residuals & Terminal Console)
+        # 4. Bottom Dock: Tabs (Residuals, Forces & Terminal Console)
         self.bottom_dock = QDockWidget("Monitor & Diagnostics", self)
         self.bottom_tabs = QTabWidget()
 
@@ -148,7 +150,11 @@ class MainWindow(QMainWindow):
         self.residual_plot = ResidualPlotWidget(self)
         self.bottom_tabs.addTab(self.residual_plot, "Convergence Residuals")
 
-        # Tab 2: Solver Console
+        # Tab 2: Aerodynamic Forces (Cd, Cl)
+        self.force_plot = ForcePlotWidget(self)
+        self.bottom_tabs.addTab(self.force_plot, "Forces (Cd & Cl)")
+
+        # Tab 3: Solver Console
         self.console = QTextEdit()
         self.console.setReadOnly(True)
         self.console.setFont(QFont("Courier New", 11))
@@ -231,6 +237,10 @@ class MainWindow(QMainWindow):
         act_build_mesh.triggered.connect(self.action_build_mesh)
         mesh_menu.addAction(act_build_mesh)
 
+        act_yplus = QAction("&y+ Boundary Layer Calculator...", self)
+        act_yplus.triggered.connect(self.action_open_yplus_calculator)
+        mesh_menu.addAction(act_yplus)
+
         # --- Solver Menu ---
         solver_menu = menu_bar.addMenu("&Study")
         act_run = QAction("&Run simpleFoam", self)
@@ -291,6 +301,7 @@ class MainWindow(QMainWindow):
         # Runner signals
         self.runner.log_received.connect(self._on_log_received)
         self.runner.residual_updated.connect(self.residual_plot.add_residual_point)
+        self.runner.force_updated.connect(self.force_plot.add_force_point)
         self.runner.status_changed.connect(self.status_bar.showMessage)
         self.runner.finished.connect(self._on_solver_finished)
 
@@ -412,10 +423,35 @@ class MainWindow(QMainWindow):
         else:
             self.console.append("\n[Mesh] Using blockMesh generation pipeline.\n")
 
+    def action_open_yplus_calculator(self):
+        """Display y+ boundary layer calculation dialog."""
+        inlet_bc = self.case_model.boundaries.get("inlet")
+        u_val = abs(inlet_bc.velocity[0]) if inlet_bc else 1.0
+        res = YPlusCalculator.calculate(
+            velocity=u_val,
+            characteristic_length=self.case_model.geometry.length,
+            kinematic_viscosity=self.case_model.fluid.kinematic_viscosity,
+            density=self.case_model.fluid.density,
+            target_yplus=self.case_model.geometry.boundary_layers.target_yplus
+        )
+        msg = (
+            f"=== Aerodynamic Boundary Layer Analysis ===\n\n"
+            f"• Flow Regime: {res.regime}\n"
+            f"• Reynolds Number (Re): {res.reynolds_number:,.1f}\n"
+            f"• Skin Friction (Cf): {res.skin_friction_cf:.6f}\n"
+            f"• Wall Shear Stress (τw): {res.wall_shear_stress_tau_w:.4f} Pa\n"
+            f"• Friction Velocity (uτ): {res.friction_velocity_u_tau:.4f} m/s\n\n"
+            f"★ Required First Cell Height (Δy) for y+ = {self.case_model.geometry.boundary_layers.target_yplus}:\n"
+            f"   -> {res.first_cell_height_mm:.4f} mm ({res.first_cell_height:.6e} m)\n\n"
+            f"• Estimated Boundary Layer Thickness (δ): {res.estimated_bl_thickness_mm:.2f} mm\n"
+        )
+        QMessageBox.information(self, "y+ Boundary Layer Calculator", msg)
+
     def action_run_solver(self):
         """Start CFD solver execution."""
         self.action_generate_case()
         self.residual_plot.clear()
+        self.force_plot.clear()
         self.console.clear()
         self.action_run.setEnabled(False)
         self.action_stop.setEnabled(True)

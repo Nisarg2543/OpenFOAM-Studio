@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Optional, List
 from PySide6.QtCore import QObject, Signal, QProcess, QTimer
 
-from openfoam_studio.core.log_parser import OpenFOAMLogParser, ResidualPoint
+from openfoam_studio.core.log_parser import OpenFOAMLogParser, ResidualPoint, ForcePoint
 from openfoam_studio.core.docker_runner import DockerRunner
 
 
@@ -22,6 +22,7 @@ class OpenFOAMRunner(QObject):
 
     log_received = Signal(str)
     residual_updated = Signal(ResidualPoint)
+    force_updated = Signal(ForcePoint)
     finished = Signal(int, str)  # exit_code, message
     status_changed = Signal(str)
 
@@ -68,9 +69,11 @@ class OpenFOAMRunner(QObject):
             data = self.process.readAllStandardOutput().data().decode("utf-8", errors="replace")
             for line in data.splitlines():
                 self.log_received.emit(line + "\n")
-                point = self.parser.parse_line(line)
-                if point:
-                    self.residual_updated.emit(point)
+                res_point, force_point = self.parser.parse_line(line)
+                if res_point:
+                    self.residual_updated.emit(res_point)
+                if force_point:
+                    self.force_updated.emit(force_point)
 
         def handle_error_read():
             err = self.process.readAllStandardError().data().decode("utf-8", errors="replace")
@@ -120,6 +123,10 @@ class OpenFOAMRunner(QObject):
             r_k = max(1e-6, res_k * decay * 1.1)
             r_omega = max(1e-6, res_omega * decay * 0.95)
 
+            # Realistic aerodynamic coefficients converging over iterations
+            cd_val = 0.42 + 0.35 * decay + 0.04 * math.sin(step * 0.25)
+            cl_val = 0.02 + 0.15 * decay * math.cos(step * 0.3)
+
             log_chunk = (
                 f"Time = {step}\n"
                 f"smoothSolver:  Solving for Ux, Initial residual = {r_ux:.5e}, Final residual = {r_ux*0.1:.5e}, No Iterations 5\n"
@@ -127,6 +134,9 @@ class OpenFOAMRunner(QObject):
                 f"GAMG:  Solving for p, Initial residual = {r_p:.5e}, Final residual = {r_p*0.05:.5e}, No Iterations 12\n"
                 f"smoothSolver:  Solving for k, Initial residual = {r_k:.5e}, Final residual = {r_k*0.08:.5e}, No Iterations 3\n"
                 f"smoothSolver:  Solving for omega, Initial residual = {r_omega:.5e}, Final residual = {r_omega*0.08:.5e}, No Iterations 4\n"
+                f"forceCoeffs forceCoeffs1 write:\n"
+                f"    Cd = {cd_val:.5f} (pressure: {cd_val*0.8:.5f}, viscous: {cd_val*0.2:.5f})\n"
+                f"    Cl = {cl_val:.5f} (pressure: {cl_val*0.9:.5f}, viscous: {cl_val*0.1:.5f})\n"
                 f"ExecutionTime = {step * 0.02:.2f} s  ClockTime = {step * 0.02:.2f} s\n\n"
             )
             self.log_received.emit(log_chunk)
@@ -142,6 +152,7 @@ class OpenFOAMRunner(QObject):
                 }
             )
             self.residual_updated.emit(point)
+            self.force_updated.emit(ForcePoint(time=float(step), cd=cd_val, cl=cl_val))
 
             if step >= self.sim_max_steps or (r_ux < 1e-4 and r_p < 1e-4):
                 self.sim_timer.stop()

@@ -14,6 +14,7 @@ from openfoam_studio.core.units import Units, UnitCategory
 from openfoam_studio.core.project_manager import ProjectManager
 from openfoam_studio.core.commands import CommandStack, ModifyBoundaryCommand, ModifyFluidCommand
 from openfoam_studio.core.docker_runner import DockerRunner
+from openfoam_studio.core.yplus_calculator import YPlusCalculator
 
 
 class TestOpenFOAMStudioCore(unittest.TestCase):
@@ -67,7 +68,7 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
 
         completed_point = None
         for line in log_sample:
-            pt = parser.parse_line(line)
+            pt, _ = parser.parse_line(line)
             if pt:
                 completed_point = pt
 
@@ -132,6 +133,58 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
         self.assertIn("run", cmd)
         self.assertIn("-v", cmd)
         self.assertIn("simpleFoam -parallel", cmd[-1])
+
+
+    def test_yplus_calculator(self):
+        res = YPlusCalculator.calculate(
+            velocity=20.0,
+            characteristic_length=1.0,
+            kinematic_viscosity=1.5e-5,
+            density=1.225,
+            target_yplus=30.0
+        )
+        self.assertGreater(res.reynolds_number, 1e6)
+        self.assertEqual(res.regime, "Turbulent")
+        self.assertGreater(res.first_cell_height, 0.0)
+        self.assertGreater(res.first_cell_height_mm, 0.01)
+        self.assertGreater(res.estimated_bl_thickness_mm, 1.0)
+
+    def test_force_parsing(self):
+        parser = OpenFOAMLogParser()
+        lines = [
+            "Time = 50\n",
+            "smoothSolver:  Solving for Ux, Initial residual = 0.001, Final residual = 0.0001, No Iterations 5\n",
+            "forceCoeffs forceCoeffs1 write:\n",
+            "    Cd = 0.42150 (pressure: 0.35, viscous: 0.0715)\n",
+            "    Cl = 0.08500 (pressure: 0.08, viscous: 0.005)\n",
+            "    Cm = -0.01200\n",
+            "Time = 51\n"
+        ]
+        comp_res, comp_force = None, None
+        for l in lines:
+            r, f = parser.parse_line(l)
+            if r: comp_res = r
+            if f: comp_force = f
+
+        self.assertIsNotNone(comp_force)
+        self.assertAlmostEqual(comp_force.cd, 0.42150)
+        self.assertAlmostEqual(comp_force.cl, 0.08500)
+        self.assertAlmostEqual(comp_force.cm, -0.01200)
+
+    def test_thermal_case_generation(self):
+        model = CaseModel()
+        model.solver_settings.solver = SolverType.BUOYANT_SIMPLE_FOAM
+        generator = CaseGenerator(model)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            out_path = Path(tmp_dir)
+            files = generator.generate_case_files(out_path)
+            self.assertIn("0/T", files)
+            self.assertIn("constant/g", files)
+            self.assertTrue((out_path / "0/T").exists())
+            self.assertTrue((out_path / "constant/g").exists())
+
+            t_content = (out_path / "0/T").read_text()
+            self.assertIn("dimensions      [0 0 0 1 0 0 0];", t_content)
 
 
 if __name__ == "__main__":

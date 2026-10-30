@@ -12,7 +12,8 @@ from openfoam_studio.models.case_model import CaseModel
 from openfoam_studio.views.model_tree import ModelTreeWidget
 from openfoam_studio.views.property_panel import PropertyPanel
 from openfoam_studio.views.residual_plot import ResidualPlotWidget
-from openfoam_studio.core.log_parser import ResidualPoint
+from openfoam_studio.views.force_plot import ForcePlotWidget
+from openfoam_studio.core.log_parser import ResidualPoint, ForcePoint
 
 
 class TestGUIWidgets(unittest.TestCase):
@@ -45,6 +46,13 @@ class TestGUIWidgets(unittest.TestCase):
         self.assertIn("Ux", plot.curves)
         self.assertIn("p", plot.curves)
         plot.clear()
+
+        # Force Plot
+        fplot = ForcePlotWidget()
+        fplot.add_force_point(ForcePoint(time=1.0, cd=0.45, cl=0.12))
+        fplot.add_force_point(ForcePoint(time=2.0, cd=0.42, cl=0.10))
+        self.assertEqual(len(fplot.time_history), 2)
+        fplot.clear()
 
 
 if __name__ == "__main__":
