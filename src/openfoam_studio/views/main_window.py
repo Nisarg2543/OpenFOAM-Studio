@@ -22,6 +22,7 @@ from openfoam_studio.core.project_manager import ProjectManager
 from openfoam_studio.core.commands import CommandStack
 from openfoam_studio.core.cad_importer import CADImporter
 from openfoam_studio.core.yplus_calculator import YPlusCalculator
+from openfoam_studio.core.mesh_quality import MeshQualityInspector
 
 
 class MainWindow(QMainWindow):
@@ -241,6 +242,14 @@ class MainWindow(QMainWindow):
         act_yplus.triggered.connect(self.action_open_yplus_calculator)
         mesh_menu.addAction(act_yplus)
 
+        act_quality = QAction("Mesh &Quality Diagnostics...", self)
+        act_quality.triggered.connect(self.action_mesh_quality_diagnostics)
+        mesh_menu.addAction(act_quality)
+
+        act_aspect_heat = QAction("Show Aspect Ratio Heatmap", self)
+        act_aspect_heat.triggered.connect(lambda: self.viewport.mode_combo.setCurrentIndex(5))
+        mesh_menu.addAction(act_aspect_heat)
+
         # --- Solver Menu ---
         solver_menu = menu_bar.addMenu("&Study")
         act_run = QAction("&Run simpleFoam", self)
@@ -446,6 +455,39 @@ class MainWindow(QMainWindow):
             f"• Estimated Boundary Layer Thickness (δ): {res.estimated_bl_thickness_mm:.2f} mm\n"
         )
         QMessageBox.information(self, "y+ Boundary Layer Calculator", msg)
+
+    def action_mesh_quality_diagnostics(self):
+        """Analyze mesh cells and display diagnostic summary."""
+        if not self.viewport.domain_mesh:
+            QMessageBox.warning(self, "No Mesh", "Please generate or load a mesh first.")
+            return
+
+        report, _ = MeshQualityInspector.evaluate_mesh(self.viewport.domain_mesh)
+        recs = "\n".join(f"• {r}" for r in report.recommendations) if report.recommendations else "None"
+        msg = (
+            f"=== Finite Volume Mesh Quality Diagnostics ===\n\n"
+            f"• Total Cells: {report.total_cells:,}\n"
+            f"• Total Vertices: {report.total_points:,}\n\n"
+            f"★ Overall Quality Rating: {report.overall_quality_rating}\n\n"
+            f"• Aspect Ratio:\n"
+            f"   - Minimum: {report.min_aspect_ratio:.2f}\n"
+            f"   - Maximum: {report.max_aspect_ratio:.2f}\n"
+            f"   - Average: {report.avg_aspect_ratio:.2f}\n"
+            f"   - Cells > 50: {report.high_aspect_ratio_count}\n\n"
+            f"• Cell Volumes (m³):\n"
+            f"   - Min Volume: {report.min_volume:.4e}\n"
+            f"   - Max Volume: {report.max_volume:.4e}\n"
+            f"   - Inverted Cells: {report.inverted_cells_count}\n\n"
+            f"Recommendations:\n{recs}"
+        )
+        reply = QMessageBox.question(
+            self,
+            "Mesh Quality Diagnostics",
+            msg + "\n\nWould you like to switch 3D view to the Aspect Ratio Heatmap?",
+            QMessageBox.Yes | QMessageBox.No
+        )
+        if reply == QMessageBox.Yes:
+            self.viewport.mode_combo.setCurrentIndex(5)
 
     def action_run_solver(self):
         """Start CFD solver execution."""

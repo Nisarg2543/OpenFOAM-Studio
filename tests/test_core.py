@@ -15,6 +15,8 @@ from openfoam_studio.core.project_manager import ProjectManager
 from openfoam_studio.core.commands import CommandStack, ModifyBoundaryCommand, ModifyFluidCommand
 from openfoam_studio.core.docker_runner import DockerRunner
 from openfoam_studio.core.yplus_calculator import YPlusCalculator
+from openfoam_studio.core.mesh_quality import MeshQualityInspector
+from openfoam_studio.core.parallel import ParallelManager
 
 
 class TestOpenFOAMStudioCore(unittest.TestCase):
@@ -185,6 +187,51 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
 
             t_content = (out_path / "0/T").read_text()
             self.assertIn("dimensions      [0 0 0 1 0 0 0];", t_content)
+
+    def test_mesh_quality_inspector(self):
+        model = CaseModel()
+        domain, _ = MeshBuilder.build_channel_with_obstacle(model.geometry)
+        report, annotated = MeshQualityInspector.evaluate_mesh(domain)
+        self.assertGreater(report.total_cells, 0)
+        self.assertEqual(report.inverted_cells_count, 0)
+        self.assertIn("CellVolume", annotated.cell_data)
+        self.assertIn("AspectRatio", annotated.cell_data)
+        self.assertIn(report.overall_quality_rating, [
+            "Excellent (Isotropic)",
+            "Good (Acceptable for boundary layers)",
+            "Fair (High Aspect Ratio)"
+        ])
+
+    def test_parallel_manager_and_decompose_dict(self):
+        pipeline = ParallelManager.get_parallel_solve_pipeline("simpleFoam", 4)
+        self.assertEqual(len(pipeline), 3)
+        self.assertEqual(pipeline[0][0], "decomposePar")
+        self.assertIn("simpleFoam", pipeline[1][1])
+        self.assertEqual(pipeline[2][0], "reconstructPar")
+
+        model = CaseModel()
+        model.solver_settings.num_processors = 4
+        generator = CaseGenerator(model)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            out_path = Path(tmp_dir)
+            files = generator.generate_case_files(out_path)
+            self.assertIn("system/decomposeParDict", files)
+            d_content = (out_path / "system/decomposeParDict").read_text()
+            self.assertIn("numberOfSubdomains  4;", d_content)
+
+    def test_multiphase_case_generation(self):
+        model = CaseModel()
+        model.solver_settings.solver = SolverType.INTER_FOAM
+        generator = CaseGenerator(model)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            out_path = Path(tmp_dir)
+            files = generator.generate_case_files(out_path)
+            self.assertIn("0/alpha.water", files)
+            self.assertIn("system/setFieldsDict", files)
+            self.assertIn("constant/g", files)
+
+            alpha_content = (out_path / "0/alpha.water").read_text()
+            self.assertIn("volScalarField", alpha_content)
 
 
 if __name__ == "__main__":

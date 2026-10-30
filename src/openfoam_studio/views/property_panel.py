@@ -285,5 +285,15 @@ class PropertyPanel(QWidget):
         tol_spin.valueChanged.connect(lambda v: setattr(sol, "convergence_tolerance_p", v))
         form.addRow("Convergence Tol (p):", tol_spin)
 
+        # Parallel Decomposition (MPI)
+        import os
+        max_cores = os.cpu_count() or 16
+        cores_spin = QSpinBox()
+        cores_spin.setRange(1, max_cores)
+        cores_spin.setValue(sol.num_processors)
+        cores_spin.setSuffix(f" Cores (Max {max_cores})")
+        cores_spin.valueChanged.connect(lambda v: setattr(sol, "num_processors", v))
+        form.addRow("Parallel MPI Processors:", cores_spin)
+
         self.container_layout.addWidget(box)
         self.container_layout.addStretch()

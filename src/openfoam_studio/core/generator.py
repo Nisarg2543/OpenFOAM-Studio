@@ -326,6 +326,85 @@ mergeTolerance 1e-6;
 // ************************************************************************* //
 """
 
+DECOMPOSE_PAR_DICT_TEMPLATE = HEADER_TEMPLATE + """
+numberOfSubdomains  {{ num_processors }};
+
+method              {{ method }};
+
+scotchCoeffs
+{
+}
+
+hierarchicalCoeffs
+{
+    n               ( {{ n_x }} {{ n_y }} {{ n_z }} );
+    delta           0.001;
+    order           xyz;
+}
+
+simpleCoeffs
+{
+    n               ( {{ n_x }} {{ n_y }} {{ n_z }} );
+    delta           0.001;
+}
+
+// ************************************************************************* //
+"""
+
+ALPHA_WATER_TEMPLATE = HEADER_TEMPLATE + """
+dimensions      [0 0 0 0 0 0 0];
+
+internalField   uniform 0;
+
+boundaryField
+{
+{% for name, bc in boundaries.items() %}
+    {{ name }}
+    {
+    {% if bc.btype == "velocityInlet" %}
+        type            fixedValue;
+        value           uniform 1;
+    {% elif bc.btype == "pressureOutlet" %}
+        type            inletOutlet;
+        inletValue      uniform 0;
+        value           uniform 0;
+    {% elif bc.btype == "noSlipWall" or bc.btype == "slipWall" %}
+        type            zeroGradient;
+    {% elif bc.btype == "empty" %}
+        type            empty;
+    {% elif bc.btype == "symmetry" %}
+        type            symmetry;
+    {% else %}
+        type            zeroGradient;
+    {% endif %}
+    }
+{% endfor %}
+}
+
+// ************************************************************************* //
+"""
+
+SET_FIELDS_DICT_TEMPLATE = HEADER_TEMPLATE + """
+defaultFieldValues
+(
+    volScalarFieldValue alpha.water 0
+);
+
+regions
+(
+    boxToCell
+    {
+        box (0 0 0) ({{ length }} {{ water_fill_y }} {{ depth }});
+        fieldValues
+        (
+            volScalarFieldValue alpha.water 1
+        );
+    }
+);
+
+// ************************************************************************* //
+"""
+
 TRANSPORT_PROPERTIES_TEMPLATE = HEADER_TEMPLATE + """
 transportModel  Newtonian;
 
@@ -591,6 +670,7 @@ class CaseGenerator:
                 "0/U": U_TEMPLATE,
                 "0/p": P_TEMPLATE,
                 "0/T": T_TEMPLATE,
+                "0/alpha.water": ALPHA_WATER_TEMPLATE,
                 "0/k": K_TEMPLATE,
                 "0/omega": OMEGA_TEMPLATE,
                 "0/nut": NUT_TEMPLATE,
@@ -602,6 +682,8 @@ class CaseGenerator:
                 "system/fvSolution": FV_SOLUTION_TEMPLATE,
                 "system/blockMeshDict": BLOCK_MESH_DICT_TEMPLATE,
                 "system/snappyHexMeshDict": SNAPPY_HEX_MESH_DICT_TEMPLATE,
+                "system/decomposeParDict": DECOMPOSE_PAR_DICT_TEMPLATE,
+                "system/setFieldsDict": SET_FIELDS_DICT_TEMPLATE,
             }),
             autoescape=select_autoescape([])
         )
@@ -639,6 +721,7 @@ class CaseGenerator:
 
         is_turbulent = self.model.turbulence_model != TurbulenceModelType.LAMINAR
         is_thermal = self.model.solver_settings.solver == SolverType.BUOYANT_SIMPLE_FOAM
+        is_multiphase = self.model.solver_settings.solver == SolverType.INTER_FOAM
 
         files_to_render = [
             ("0/U", "volVectorField", "0", "U", {
@@ -697,8 +780,28 @@ class CaseGenerator:
                 "bl_num_layers": self.model.geometry.boundary_layers.num_layers,
                 "bl_expansion_ratio": self.model.geometry.boundary_layers.expansion_ratio,
                 "bl_final_thickness": self.model.geometry.boundary_layers.final_layer_thickness_ratio,
+            }),
+            ("system/decomposeParDict", "dictionary", "system", "decomposeParDict", {
+                "num_processors": self.model.solver_settings.num_processors,
+                "method": "scotch",
+                "n_x": 2,
+                "n_y": max(1, self.model.solver_settings.num_processors // 2),
+                "n_z": 1
             })
         ]
+
+        if is_multiphase:
+            files_to_render.extend([
+                ("0/alpha.water", "volScalarField", "0", "alpha.water", {
+                    "boundaries": bc_view
+                }),
+                ("system/setFieldsDict", "dictionary", "system", "setFieldsDict", {
+                    "length": self.model.geometry.length,
+                    "depth": self.model.geometry.depth,
+                    "water_fill_y": self.model.geometry.height * self.model.multiphase.water_fill_level
+                }),
+                ("constant/g", "uniformDimensionedVectorField", "constant", "g", {}),
+            ])
 
         if is_thermal:
             files_to_render.extend([

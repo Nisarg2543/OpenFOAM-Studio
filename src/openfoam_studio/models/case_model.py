@@ -19,6 +19,7 @@ class TurbulenceModelType(str, Enum):
 class SolverType(str, Enum):
     SIMPLE_FOAM = "simpleFoam"              # Steady-state incompressible isothermal
     PIMPLE_FOAM = "pimpleFoam"              # Transient incompressible
+    INTER_FOAM = "interFoam"                # Transient multiphase free surface (VOF)
     BUOYANT_SIMPLE_FOAM = "buoyantSimpleFoam" # Steady-state natural convection & heat transfer
     RHO_SIMPLE_FOAM = "rhoSimpleFoam"       # Steady-state compressible
 
@@ -133,12 +134,26 @@ class GeometryConfig:
 
 
 @dataclass
+class MultiphaseSettings:
+    """Multiphase Volume of Fluid (VOF) configuration for interFoam."""
+    phase1_name: str = "water"
+    phase1_rho: float = 1000.0          # kg/m^3
+    phase1_nu: float = 1.0e-6           # m^2/s
+    phase2_name: str = "air"
+    phase2_rho: float = 1.0             # kg/m^3
+    phase2_nu: float = 1.48e-5          # m^2/s
+    surface_tension_sigma: float = 0.07 # N/m
+    water_fill_level: float = 0.4       # Normalized fraction (0.0 - 1.0) of domain height
+
+
+@dataclass
 class CaseModel:
     """Master model representing the whole CFD study."""
     case_name: str = "Cavity_Or_Channel_Study"
     description: str = "Incompressible flow analysis"
     geometry: GeometryConfig = field(default_factory=GeometryConfig)
     fluid: FluidProperties = field(default_factory=FluidProperties)
+    multiphase: MultiphaseSettings = field(default_factory=MultiphaseSettings)
     turbulence_model: TurbulenceModelType = TurbulenceModelType.K_OMEGA_SST
     solver_settings: SolverSettings = field(default_factory=SolverSettings)
     force_coeffs: ForceCoeffsSettings = field(default_factory=ForceCoeffsSettings)

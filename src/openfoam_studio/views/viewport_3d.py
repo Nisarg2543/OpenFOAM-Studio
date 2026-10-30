@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QC
 from PySide6.QtCore import Signal
 
 from openfoam_studio.core.mesh_builder import MeshBuilder
+from openfoam_studio.core.mesh_quality import MeshQualityInspector
 from openfoam_studio.models.case_model import GeometryConfig, CaseModel
 
 
@@ -44,7 +45,9 @@ class Viewport3D(QWidget):
             "Mesh Surface + Wireframe",
             "Results: Velocity (U) Slice",
             "Results: Pressure (p) Slice",
-            "Results: Streamlines"
+            "Results: Streamlines",
+            "Mesh Quality: Aspect Ratio Heatmap",
+            "Mesh Quality: Cell Volume Distribution"
         ])
         self.mode_combo.currentIndexChanged.connect(self._on_display_mode_changed)
         toolbar.addWidget(self.mode_combo)
@@ -147,6 +150,12 @@ class Viewport3D(QWidget):
 
         elif index == 4:  # Streamlines
             self._display_streamlines()
+
+        elif index == 5:  # Mesh Quality: Aspect Ratio
+            self._display_mesh_quality(metric="AspectRatio")
+
+        elif index == 6:  # Mesh Quality: Cell Volume
+            self._display_mesh_quality(metric="CellVolume")
 
         self.plotter.reset_camera()
         self.plotter.render()
@@ -256,6 +265,25 @@ class Viewport3D(QWidget):
             self.plotter.add_mesh(tube, color="#00E5FF", opacity=0.85)
 
         self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=1.5)
+
+    def _display_mesh_quality(self, metric: str = "AspectRatio"):
+        """Color mesh cells by geometric quality metrics (Aspect Ratio or Cell Volume)."""
+        if not self.domain_mesh:
+            return
+
+        report, annotated = MeshQualityInspector.evaluate_mesh(self.domain_mesh)
+        title = "Aspect Ratio" if metric == "AspectRatio" else "Cell Volume (m³)"
+        cmap = "coolwarm" if metric == "AspectRatio" else "viridis"
+
+        self.plotter.add_mesh(
+            annotated,
+            scalars=metric,
+            cmap=cmap,
+            show_edges=True,
+            show_scalar_bar=True,
+            scalar_bar_args={"title": title}
+        )
+        self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
 
     def reset_camera(self):
         """Refocus the 3D camera to fit the full bounding box."""
