@@ -15,6 +15,8 @@ from openfoam_studio.views.viewport_3d import Viewport3D
 from openfoam_studio.views.property_panel import PropertyPanel
 from openfoam_studio.views.residual_plot import ResidualPlotWidget
 from openfoam_studio.views.force_plot import ForcePlotWidget
+from openfoam_studio.views.probe_plot import ProbePlotWidget
+from openfoam_studio.views.blockmesh_dialog import BlockMeshStudioDialog
 from openfoam_studio.core.generator import CaseGenerator
 from openfoam_studio.core.mesh_builder import MeshBuilder
 from openfoam_studio.core.runner import OpenFOAMRunner
@@ -155,7 +157,11 @@ class MainWindow(QMainWindow):
         self.force_plot = ForcePlotWidget(self)
         self.bottom_tabs.addTab(self.force_plot, "Forces (Cd & Cl)")
 
-        # Tab 3: Solver Console
+        # Tab 3: Line Probes & Profiles
+        self.probe_plot = ProbePlotWidget(self)
+        self.bottom_tabs.addTab(self.probe_plot, "Line Probes & Profiles")
+
+        # Tab 4: Solver Console
         self.console = QTextEdit()
         self.console.setReadOnly(True)
         self.console.setFont(QFont("Courier New", 11))
@@ -234,6 +240,11 @@ class MainWindow(QMainWindow):
 
         # --- Mesh Menu ---
         mesh_menu = menu_bar.addMenu("&Mesh")
+
+        act_blockmesh = QAction("Interactive &blockMesh Studio...", self)
+        act_blockmesh.triggered.connect(self.action_open_blockmesh_studio)
+        mesh_menu.addAction(act_blockmesh)
+
         act_build_mesh = QAction("Build &Gmsh Tetrahedral Mesh", self)
         act_build_mesh.triggered.connect(self.action_build_mesh)
         mesh_menu.addAction(act_build_mesh)
@@ -329,6 +340,14 @@ class MainWindow(QMainWindow):
     def _on_model_modified(self):
         self.viewport.rebuild_scene_from_model(self.case_model)
         self.model_tree.populate_from_model(self.case_model)
+        inlet_bc = self.case_model.boundaries.get("inlet")
+        u_in = inlet_bc.velocity[0] if inlet_bc else 1.0
+        self.probe_plot.set_domain_params(
+            self.case_model.geometry.length,
+            self.case_model.geometry.height,
+            self.case_model.geometry.depth,
+            u_in
+        )
         self._update_undo_redo_actions()
 
     def _update_undo_redo_actions(self):
@@ -455,6 +474,12 @@ class MainWindow(QMainWindow):
             f"• Estimated Boundary Layer Thickness (δ): {res.estimated_bl_thickness_mm:.2f} mm\n"
         )
         QMessageBox.information(self, "y+ Boundary Layer Calculator", msg)
+
+    def action_open_blockmesh_studio(self):
+        """Open interactive 3D blockMesh resolution and cell grading tuner."""
+        dlg = BlockMeshStudioDialog(self.case_model, self)
+        dlg.grading_applied.connect(self._on_model_modified)
+        dlg.exec()
 
     def action_mesh_quality_diagnostics(self):
         """Analyze mesh cells and display diagnostic summary."""

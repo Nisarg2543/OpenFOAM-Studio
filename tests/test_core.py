@@ -3,6 +3,7 @@
 import unittest
 import tempfile
 from pathlib import Path
+import numpy as np
 
 from openfoam_studio.models.case_model import (
     CaseModel, BoundaryCondition, BoundaryType, TurbulenceModelType, SolverType, FluidProperties
@@ -17,6 +18,8 @@ from openfoam_studio.core.docker_runner import DockerRunner
 from openfoam_studio.core.yplus_calculator import YPlusCalculator
 from openfoam_studio.core.mesh_quality import MeshQualityInspector
 from openfoam_studio.core.parallel import ParallelManager
+from openfoam_studio.core.blockmesh_studio import BlockMeshStudio, BlockMeshGrading
+from openfoam_studio.core.probes import ProbeExtractor
 
 
 class TestOpenFOAMStudioCore(unittest.TestCase):
@@ -232,6 +235,50 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
 
             alpha_content = (out_path / "0/alpha.water").read_text()
             self.assertIn("volScalarField", alpha_content)
+
+    def test_blockmesh_studio_grading(self):
+        # Uniform coordinates
+        coords_uniform = BlockMeshStudio.compute_1d_graded_coords(length=2.0, num_cells=10, grading_ratio=1.0)
+        self.assertEqual(len(coords_uniform), 11)
+        self.assertAlmostEqual(coords_uniform[0], 0.0)
+        self.assertAlmostEqual(coords_uniform[-1], 2.0)
+        # Check delta spacing is constant
+        diffs = np.diff(coords_uniform)
+        self.assertTrue(np.allclose(diffs, 0.2))
+
+        # Graded coordinates (expansion ratio = 5.0)
+        coords_graded = BlockMeshStudio.compute_1d_graded_coords(length=1.0, num_cells=10, grading_ratio=5.0)
+        self.assertEqual(len(coords_graded), 11)
+        self.assertAlmostEqual(coords_graded[0], 0.0)
+        self.assertAlmostEqual(coords_graded[-1], 1.0)
+        diffs_graded = np.diff(coords_graded)
+        self.assertGreater(diffs_graded[-1], diffs_graded[0])
+
+        # 3D Structured grid preview
+        grid = BlockMeshStudio.generate_preview_grid(
+            length=2.0, height=0.5, depth=0.1,
+            cells_x=10, cells_y=5, cells_z=2,
+            grading=BlockMeshGrading(grading_x=1.0, grading_y=2.0, grading_z=1.0)
+        )
+        self.assertEqual(grid.n_cells, 10 * 5 * 2)
+        self.assertAlmostEqual(grid.bounds[1], 2.0)
+
+    def test_probe_extractor(self):
+        # Vertical velocity profile
+        v_res = ProbeExtractor.extract_vertical_velocity_profile(x_pos=1.0, channel_height=0.5, channel_depth=0.1, u_inlet=1.0)
+        self.assertEqual(len(v_res.distances), 100)
+        self.assertAlmostEqual(v_res.distances[0], 0.0)
+        self.assertAlmostEqual(v_res.distances[-1], 0.5)
+        # Wall no-slip condition: u(0) = 0, u(H) = 0
+        self.assertAlmostEqual(v_res.values[0], 0.0)
+        self.assertAlmostEqual(v_res.values[-1], 0.0)
+        # Centerline velocity is peak
+        mid_idx = len(v_res.values) // 2
+        self.assertGreater(v_res.values[mid_idx], 0.5)
+
+        # Centerline pressure drop
+        p_res = ProbeExtractor.extract_centerline_pressure_drop(length=2.0, height=0.5, depth=0.1)
+        self.assertGreater(p_res.values[0], p_res.values[-1])
 
 
 if __name__ == "__main__":

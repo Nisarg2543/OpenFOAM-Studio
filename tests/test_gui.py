@@ -13,6 +13,7 @@ from openfoam_studio.views.model_tree import ModelTreeWidget
 from openfoam_studio.views.property_panel import PropertyPanel
 from openfoam_studio.views.residual_plot import ResidualPlotWidget
 from openfoam_studio.views.force_plot import ForcePlotWidget
+from openfoam_studio.views.probe_plot import ProbePlotWidget
 from openfoam_studio.core.log_parser import ResidualPoint, ForcePoint
 
 
@@ -53,6 +54,16 @@ class TestGUIWidgets(unittest.TestCase):
         fplot.add_force_point(ForcePoint(time=2.0, cd=0.42, cl=0.10))
         self.assertEqual(len(fplot.time_history), 2)
         fplot.clear()
+
+        # Probe Plot
+        pplot = ProbePlotWidget()
+        pplot.set_domain_params(length=2.0, height=0.5, depth=0.1, u_inlet=1.5)
+        pplot.probe_type_combo.setCurrentIndex(0)
+        pplot.update_plot()
+        self.assertGreater(len(pplot.curve_cfd.xData), 0)
+        pplot.probe_type_combo.setCurrentIndex(1)
+        pplot.update_plot()
+        self.assertGreater(len(pplot.curve_cfd.xData), 0)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,124 @@
+"""Interactive 1D Line Probe and Boundary Layer Profile Charting Widget."""
+
+from typing import Optional
+import pyqtgraph as pg
+from PySide6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QComboBox, QDoubleSpinBox,
+    QLabel, QPushButton
+)
+from PySide6.QtCore import Qt
+
+from openfoam_studio.core.probes import ProbeExtractor, ProbeLineResult
+
+
+class ProbePlotWidget(QWidget):
+    """Visualizes line probe cuts (e.g. wall-normal boundary layer velocity, pressure drops)."""
+
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(4, 4, 4, 4)
+        main_layout.setSpacing(4)
+
+        # Toolbar controls
+        toolbar = QHBoxLayout()
+        toolbar.setContentsMargins(4, 2, 4, 2)
+
+        toolbar.addWidget(QLabel("Probe Cut:"))
+        self.probe_type_combo = QComboBox()
+        self.probe_type_combo.addItems([
+            "Wall-Normal Velocity U(y) vs Height",
+            "Centerline Pressure Drop p(x) vs Length"
+        ])
+        toolbar.addWidget(self.probe_type_combo)
+
+        self.x_pos_label = QLabel("X-Station:")
+        toolbar.addWidget(self.x_pos_label)
+        self.x_pos_spin = QDoubleSpinBox()
+        self.x_pos_spin.setRange(0.01, 10.0)
+        self.x_pos_spin.setValue(1.0)
+        self.x_pos_spin.setSingleStep(0.1)
+        self.x_pos_spin.setSuffix(" m")
+        toolbar.addWidget(self.x_pos_spin)
+
+        btn_sample = QPushButton("Sample Probe")
+        btn_sample.clicked.connect(self.update_plot)
+        toolbar.addWidget(btn_sample)
+
+        toolbar.addStretch()
+        main_layout.addLayout(toolbar)
+
+        # PyQtGraph PlotWidget
+        pg.setConfigOption("background", "#1E1E24")
+        pg.setConfigOption("foreground", "#D4D4D4")
+        pg.setConfigOptions(antialias=True)
+
+        self.plot_widget = pg.PlotWidget()
+        self.plot_widget.showGrid(x=True, y=True, alpha=0.3)
+        self.plot_widget.addLegend(offset=(10, 10))
+        main_layout.addWidget(self.plot_widget)
+
+        # Curves
+        self.curve_cfd = self.plot_widget.plot(
+            name="CFD Solution",
+            pen=pg.mkPen(color="#00E5FF", width=2.5)  # Cyan
+        )
+        self.curve_theory = self.plot_widget.plot(
+            name="Analytical Theory",
+            pen=pg.mkPen(color="#FFD54F", width=2.0, style=Qt.DashLine)  # Gold dashed
+        )
+
+        # Internal model reference
+        self.length = 2.0
+        self.height = 0.5
+        self.depth = 0.1
+        self.u_inlet = 1.0
+
+        self.probe_type_combo.currentIndexChanged.connect(self._on_probe_type_changed)
+        self.update_plot()
+
+    def set_domain_params(self, length: float, height: float, depth: float, u_inlet: float):
+        self.length = length
+        self.height = height
+        self.depth = depth
+        self.u_inlet = u_inlet
+        self.x_pos_spin.setMaximum(length)
+        self.update_plot()
+
+    def _on_probe_type_changed(self, idx: int):
+        is_velocity = (idx == 0)
+        self.x_pos_label.setVisible(is_velocity)
+        self.x_pos_spin.setVisible(is_velocity)
+        self.update_plot()
+
+    def update_plot(self):
+        """Re-sample and plot the 1D profile."""
+        idx = self.probe_type_combo.currentIndex()
+
+        if idx == 0:  # Wall-normal velocity
+            x_station = self.x_pos_spin.value()
+            res = ProbeExtractor.extract_vertical_velocity_profile(
+                x_pos=x_station,
+                channel_height=self.height,
+                channel_depth=self.depth,
+                u_inlet=self.u_inlet
+            )
+            self.plot_widget.setLabel("bottom", "Distance along cut y [m]")
+            self.plot_widget.setLabel("left", "Velocity Magnitude U [m/s]")
+            self.plot_widget.setTitle(f"Velocity Boundary Layer Profile (x = {x_station:.2f} m)")
+        else:  # Centerline pressure drop
+            res = ProbeExtractor.extract_centerline_pressure_drop(
+                length=self.length,
+                height=self.height,
+                depth=self.depth
+            )
+            self.plot_widget.setLabel("bottom", "Distance along channel x [m]")
+            self.plot_widget.setLabel("left", "Static Pressure p [Pa]")
+            self.plot_widget.setTitle("Streamwise Centerline Pressure Drop")
+
+        self.curve_cfd.setData(res.distances, res.values)
+        if res.theoretical_values is not None:
+            self.curve_theory.setData(res.distances, res.theoretical_values)
+        else:
+            self.curve_theory.setData([], [])

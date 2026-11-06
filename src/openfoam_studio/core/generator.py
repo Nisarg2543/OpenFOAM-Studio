@@ -604,7 +604,7 @@ vertices
 
 blocks
 (
-    hex (0 1 2 3 4 5 6 7) ({{ cells_x }} {{ cells_y }} {{ cells_z }}) simpleGrading (1 1 1)
+    hex (0 1 2 3 4 5 6 7) ({{ cells_x }} {{ cells_y }} {{ cells_z }}) simpleGrading ({{ grading_x }} {{ grading_y }} {{ grading_z }})
 );
 
 edges
@@ -770,6 +770,9 @@ class CaseGenerator:
                 "cells_x": self.model.geometry.mesh_cells_x,
                 "cells_y": self.model.geometry.mesh_cells_y,
                 "cells_z": self.model.geometry.mesh_cells_z,
+                "grading_x": self.model.geometry.grading_x,
+                "grading_y": self.model.geometry.grading_y,
+                "grading_z": self.model.geometry.grading_z,
             }),
             ("system/snappyHexMeshDict", "dictionary", "system", "snappyHexMeshDict", {
                 "add_layers": "true" if self.model.geometry.boundary_layers.enabled else "false",

@@ -129,6 +129,9 @@ class GeometryConfig:
     mesh_cells_x: int = 80
     mesh_cells_y: int = 30
     mesh_cells_z: int = 1
+    grading_x: float = 1.0
+    grading_y: float = 1.0
+    grading_z: float = 1.0
     boundary_layers: BoundaryLayerSettings = field(default_factory=BoundaryLayerSettings)
     cad_file_path: Optional[str] = None
 
