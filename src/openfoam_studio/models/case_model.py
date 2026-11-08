@@ -154,6 +154,13 @@ class GeometryConfig:
     obstacle_radius: float = 0.05
     step_x: float = 0.4
     step_height: float = 0.1
+    airfoil_chord: float = 0.35
+    airfoil_aoa_deg: float = 6.0
+    ahmed_slant_deg: float = 25.0
+    throat_ratio: float = 0.45
+    branch_width: float = 0.15
+    num_fins: int = 4
+    wedge_angle_deg: float = 10.0
     mesh_cells_x: int = 80
     mesh_cells_y: int = 30
     mesh_cells_z: int = 1
@@ -230,3 +237,72 @@ class CaseModel:
                 btype=BoundaryType.EMPTY_2D
             )
         }
+
+    def sync_boundaries_for_domain(self):
+        """Ensure boundary condition dictionary matches the active domain_type patches."""
+        dtype = self.geometry.domain_type
+        if dtype == "square_cavity":
+            self.boundaries = {
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.MOVING_WALL, velocity=(1.0, 0.0, 0.0)),
+                "leftWall": BoundaryCondition(name="leftWall", btype=BoundaryType.NO_SLIP_WALL),
+                "rightWall": BoundaryCondition(name="rightWall", btype=BoundaryType.NO_SLIP_WALL),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+            }
+        elif dtype == "buoyant_cavity":
+            self.boundaries = {
+                "leftWall": BoundaryCondition(name="leftWall", btype=BoundaryType.ISOTHERMAL_WALL, temperature=305.0),
+                "rightWall": BoundaryCondition(name="rightWall", btype=BoundaryType.ISOTHERMAL_WALL, temperature=295.0),
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.ADIABATIC_WALL, temperature=300.0),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.ADIABATIC_WALL, temperature=300.0),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+            }
+        elif dtype == "dam_break_cavity":
+            self.boundaries = {
+                "leftWall": BoundaryCondition(name="leftWall", btype=BoundaryType.NO_SLIP_WALL),
+                "rightWall": BoundaryCondition(name="rightWall", btype=BoundaryType.NO_SLIP_WALL),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.ATMOSPHERE_OUTLET, pressure=0.0),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+            }
+        elif dtype in ("poiseuille_channel", "venturi_nozzle", "supersonic_wedge"):
+            out_type = BoundaryType.WAVE_TRANSMISSIVE if dtype == "supersonic_wedge" else BoundaryType.PRESSURE_OUTLET
+            wall_type = BoundaryType.SLIP_WALL if dtype == "supersonic_wedge" else BoundaryType.NO_SLIP_WALL
+            u_x = 680.59 if dtype == "supersonic_wedge" else 1.0
+            p_val = 101325.0 if dtype == "supersonic_wedge" else 0.0
+            self.boundaries = {
+                "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(u_x, 0.0, 0.0), pressure=p_val),
+                "outlet": BoundaryCondition(name="outlet", btype=out_type, pressure=p_val),
+                "topWall": BoundaryCondition(name="topWall", btype=wall_type),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=wall_type),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+            }
+        elif dtype == "backward_facing_step":
+            self.boundaries = {
+                "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(5.4, 0.0, 0.0)),
+                "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0),
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                "stepWall": BoundaryCondition(name="stepWall", btype=BoundaryType.NO_SLIP_WALL),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+            }
+        elif dtype == "t_junction_mixer":
+            self.boundaries = {
+                "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(1.5, 0.0, 0.0), temperature=300.0),
+                "inletBranch": BoundaryCondition(name="inletBranch", btype=BoundaryType.VELOCITY_INLET, velocity=(0.0, -1.0, 0.0), temperature=340.0),
+                "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0),
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+            }
+        elif dtype == "heatsink_cooling":
+            self.boundaries = {
+                "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(2.5, 0.0, 0.0), temperature=295.0),
+                "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0, temperature=295.0),
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.ADIABATIC_WALL, temperature=295.0),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.ADIABATIC_WALL, temperature=295.0),
+                "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.ISOTHERMAL_WALL, temperature=350.0),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+            }
+        else:
+            self.setup_default_channel_boundaries()

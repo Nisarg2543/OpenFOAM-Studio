@@ -37,9 +37,9 @@
 
 ---
 
-## Part II: Progressive CFD Benchmark Verification Suite (Build → Verify → Run → Commit)
+## Part II: 12-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite (Build → Verify → Run → Commit)
 
-To systematically verify what OpenFOAM Studio can solve and build every missing physical boundary condition, domain generator, and post-processing validator, development follows a 7-stage benchmark progression:
+To systematically verify what OpenFOAM Studio can solve across every major engineering discipline, development follows a 12-stage benchmark progression with interactive parametric geometry modeling and built-in ParaView-class 3D post-processing:
 
 | Tier | # | Benchmark Problem | Solver & Physics | Target Capabilities & Verification Metrics | Status |
 | :--- | :-: | :--- | :--- | :--- | :-: |
@@ -49,4 +49,9 @@ To systematically verify what OpenFOAM Studio can solve and build every missing 
 | **Tier 2: Intermediate** | **4** | **Turbulent Backward-Facing Step** ($Re_H = 36,000$) | `simpleFoam` (`kOmegaSST`) | Multi-block step expansion geometry (`backward_facing_step`) in `MeshBuilder` & `blockMeshDict`, plus wall shear $\tau_w = 0$ reattachment length ($x_R / H \approx 6.1$) verifier. | [x] |
 | **Tier 3: Complex** | **5** | **Natural Convection in a Heated Cavity** ($Ra = 10^5$) | `buoyantSimpleFoam` (Boussinesq) | Differential `isothermalWall` hot/cold vertical walls + `adiabaticWall` (`zeroGradient` in `0/T`) horizontal walls, Rayleigh number calculator, and mean wall Nusselt number ($Nu \approx 4.52$) verifier. | [x] |
 | **Tier 3: Complex** | **6** | **Multiphase VOF Dam Break** | `interFoam` (Free-Surface VOF) | Atmospheric top patch (`pressureInletOutletVelocity` + `totalPressure`), water-column `setFieldsDict` box initialization, phase conservation check, and surge-front propagation $x_{\text{front}}(t)$ verifier. | [x] |
-| **Tier 3: Complex** | **7** | **Supersonic Wedge / Transonic Airfoil** ($M = 0.85 - 2.0$) | `rhoSimpleFoam` (Compressible) | Non-reflecting `waveTransmissive` outlet BC, oblique shock $\theta-\beta-M$ & Rankine-Hugoniot pressure jump ($p_2/p_1 = 1.707$) calculator, and compressible dictionary verification. | [x] |
+| **Tier 3: Complex** | **7** | **Supersonic Compression Wedge** ($M = 2.0, \theta = 10^\circ$) | `rhoSimpleFoam` (Compressible) | Non-reflecting `waveTransmissive` outlet BC, oblique shock $\theta-\beta-M$ & Rankine-Hugoniot pressure jump ($p_2/p_1 = 1.707$) calculator, and compressible dictionary verification. | [x] |
+| **Tier 4: Aerospace & Auto** | **8** | **NACA 0012 Airfoil Aerodynamics** ($\alpha = 6^\circ$) | `simpleFoam` (`kOmegaSST`) | Parametric 3D NACA 0012 airfoil mesh (`naca_airfoil`), angle-of-attack rotation, chord Reynolds number $Re_c = 3.5 \times 10^5$, and thin-airfoil lift $C_L = 2\pi\alpha \approx 0.658$ verification. | [x] |
+| **Tier 4: Aerospace & Auto** | **9** | **3D Ahmed Body Automotive Bluff Wake** ($\phi = 25^\circ$) | `simpleFoam` (`kOmegaSST`) | 3D automotive bluff body with parametric rear slant angle $\phi$, C-pillar wake refinement box, and Ahmed et al. (1984) drag $C_D = 0.285$ verification. | [x] |
+| **Tier 4: Industrial & Thermal** | **10** | **Converging-Diverging Venturi Nozzle** | `simpleFoam` (`kOmegaSST`) | Parametric Venturi throat contraction ratio $\beta = 0.45$, continuity throat acceleration $U_t = U_{\text{in}}/\beta$, and Bernoulli suction pressure drop $\Delta p$ verification. | [x] |
+| **Tier 4: Industrial & Thermal** | **11** | **3D T-Junction Pipe Thermal & Species Mixer** | `simpleFoam` (`kEpsilon`) | Secondary top branch injection patch (`inletBranch`), volumetric mass conservation $Q_{\text{out}} = Q_{\text{main}} + Q_{\text{branch}}$, and calorimetric mixed equilibrium temperature verification. | [x] |
+| **Tier 4: Industrial & Thermal** | **12** | **Electronics Multi-Fin Heat Sink Cooling** | `buoyantSimpleFoam` (`kOmegaSST`) | Parametric 3D multi-fin heat sink obstacle array (`heatsink_cooling`), heated fin isothermal BC ($350\text{ K}$), and convective cooling verification. | [x] |

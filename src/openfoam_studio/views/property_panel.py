@@ -225,31 +225,141 @@ class PropertyPanel(QWidget):
 
     def _build_geometry_panel(self):
         self.title_label.setText("Domain Geometry")
-        box = QGroupBox("Channel & Obstacle Dimensions")
-        form = QFormLayout(box)
-
         geom = self.current_model.geometry
+
+        topo_box = QGroupBox("Parametric Domain Topology")
+        topo_form = QFormLayout(topo_box)
+
+        domain_types = [
+            ("channel_with_obstacle", "External Bluff Body: Cylinder Crossflow"),
+            ("naca_airfoil", "Aerospace: NACA 0012 Wing / Airfoil"),
+            ("ahmed_body", "Automotive: 3D Ahmed Ground Vehicle Body"),
+            ("backward_facing_step", "Internal Separated: Backward-Facing Step (pitzDaily)"),
+            ("venturi_nozzle", "Propulsion / Fluidics: Converging-Diverging Venturi Nozzle"),
+            ("t_junction_mixer", "Chemical / Process: 3D T-Junction Pipe Mixer"),
+            ("heatsink_cooling", "Electronics Thermal: Finned Heat Sink Channel"),
+            ("supersonic_wedge", "Compressible Gas Dynamics: Supersonic Compression Wedge"),
+            ("square_cavity", "Fundamental CFD: 2D/3D Lid-Driven Cavity"),
+            ("poiseuille_channel", "Internal Duct: Planar Poiseuille Channel"),
+            ("buoyant_cavity", "Natural Convection: Differentially Heated Cavity"),
+            ("dam_break_cavity", "Multiphase VOF: Free-Surface Dam Break"),
+        ]
+
+        dtype_combo = QComboBox()
+        current_idx = 0
+        for i, (dtype_key, dtype_label) in enumerate(domain_types):
+            dtype_combo.addItem(dtype_label, dtype_key)
+            if dtype_key == geom.domain_type:
+                current_idx = i
+        dtype_combo.setCurrentIndex(current_idx)
+
+        def on_dtype_changed(idx):
+            new_dtype = dtype_combo.currentData()
+            geom.domain_type = new_dtype
+            self.current_model.sync_boundaries_for_domain()
+            self.model_modified.emit()
+            self._build_geometry_panel()
+
+        dtype_combo.currentIndexChanged.connect(on_dtype_changed)
+        topo_form.addRow("Geometry Preset:", dtype_combo)
+        self.container_layout.addWidget(topo_box)
+
+        box = QGroupBox("Bounding Box & Parametric Dimensions")
+        form = QFormLayout(box)
 
         l_spin = QDoubleSpinBox()
         l_spin.setRange(0.1, 100.0)
+        l_spin.setSingleStep(0.1)
         l_spin.setValue(geom.length)
         l_spin.setSuffix(" m")
         l_spin.valueChanged.connect(lambda v: self._update_geom("length", v))
-        form.addRow("Channel Length:", l_spin)
+        form.addRow("Domain Length (X):", l_spin)
 
         h_spin = QDoubleSpinBox()
         h_spin.setRange(0.05, 50.0)
+        h_spin.setSingleStep(0.05)
         h_spin.setValue(geom.height)
         h_spin.setSuffix(" m")
         h_spin.valueChanged.connect(lambda v: self._update_geom("height", v))
-        form.addRow("Channel Height:", h_spin)
+        form.addRow("Domain Height (Y):", h_spin)
 
-        r_spin = QDoubleSpinBox()
-        r_spin.setRange(0.0, 10.0)
-        r_spin.setValue(geom.obstacle_radius)
-        r_spin.setSuffix(" m")
-        r_spin.valueChanged.connect(lambda v: self._update_geom("obstacle_radius", v))
-        form.addRow("Obstacle Radius:", r_spin)
+        d_spin = QDoubleSpinBox()
+        d_spin.setRange(0.01, 20.0)
+        d_spin.setSingleStep(0.02)
+        d_spin.setValue(geom.depth)
+        d_spin.setSuffix(" m")
+        d_spin.valueChanged.connect(lambda v: self._update_geom("depth", v))
+        form.addRow("Domain Depth (Z):", d_spin)
+
+        if geom.domain_type == "channel_with_obstacle":
+            r_spin = QDoubleSpinBox()
+            r_spin.setRange(0.0, 10.0)
+            r_spin.setSingleStep(0.01)
+            r_spin.setValue(geom.obstacle_radius)
+            r_spin.setSuffix(" m")
+            r_spin.valueChanged.connect(lambda v: self._update_geom("obstacle_radius", v))
+            form.addRow("Cylinder Radius:", r_spin)
+        elif geom.domain_type == "naca_airfoil":
+            c_spin = QDoubleSpinBox()
+            c_spin.setRange(0.05, 5.0)
+            c_spin.setSingleStep(0.05)
+            c_spin.setValue(geom.airfoil_chord)
+            c_spin.setSuffix(" m")
+            c_spin.valueChanged.connect(lambda v: self._update_geom("airfoil_chord", v))
+            form.addRow("Airfoil Chord (c):", c_spin)
+
+            aoa_spin = QDoubleSpinBox()
+            aoa_spin.setRange(-25.0, 25.0)
+            aoa_spin.setSingleStep(1.0)
+            aoa_spin.setValue(geom.airfoil_aoa_deg)
+            aoa_spin.setSuffix(" deg")
+            aoa_spin.valueChanged.connect(lambda v: self._update_geom("airfoil_aoa_deg", v))
+            form.addRow("Angle of Attack (α):", aoa_spin)
+        elif geom.domain_type == "ahmed_body":
+            sl_spin = QDoubleSpinBox()
+            sl_spin.setRange(5.0, 40.0)
+            sl_spin.setSingleStep(2.5)
+            sl_spin.setValue(geom.ahmed_slant_deg)
+            sl_spin.setSuffix(" deg")
+            sl_spin.valueChanged.connect(lambda v: self._update_geom("ahmed_slant_deg", v))
+            form.addRow("Rear Slant Angle (φ):", sl_spin)
+        elif geom.domain_type == "backward_facing_step":
+            sh_spin = QDoubleSpinBox()
+            sh_spin.setRange(0.02, 2.0)
+            sh_spin.setSingleStep(0.02)
+            sh_spin.setValue(geom.step_height)
+            sh_spin.setSuffix(" m")
+            sh_spin.valueChanged.connect(lambda v: self._update_geom("step_height", v))
+            form.addRow("Step Height (H):", sh_spin)
+        elif geom.domain_type == "venturi_nozzle":
+            tr_spin = QDoubleSpinBox()
+            tr_spin.setRange(0.20, 0.90)
+            tr_spin.setSingleStep(0.05)
+            tr_spin.setValue(geom.throat_ratio)
+            tr_spin.valueChanged.connect(lambda v: self._update_geom("throat_ratio", v))
+            form.addRow("Throat Area Ratio:", tr_spin)
+        elif geom.domain_type == "t_junction_mixer":
+            bw_spin = QDoubleSpinBox()
+            bw_spin.setRange(0.04, 1.0)
+            bw_spin.setSingleStep(0.02)
+            bw_spin.setValue(geom.branch_width)
+            bw_spin.setSuffix(" m")
+            bw_spin.valueChanged.connect(lambda v: self._update_geom("branch_width", v))
+            form.addRow("Branch Pipe Diameter:", bw_spin)
+        elif geom.domain_type == "heatsink_cooling":
+            nf_spin = QSpinBox()
+            nf_spin.setRange(2, 10)
+            nf_spin.setValue(geom.num_fins)
+            nf_spin.valueChanged.connect(lambda v: self._update_geom("num_fins", v))
+            form.addRow("Number of Cooling Fins:", nf_spin)
+        elif geom.domain_type == "supersonic_wedge":
+            wa_spin = QDoubleSpinBox()
+            wa_spin.setRange(2.0, 25.0)
+            wa_spin.setSingleStep(1.0)
+            wa_spin.setValue(geom.wedge_angle_deg)
+            wa_spin.setSuffix(" deg")
+            wa_spin.valueChanged.connect(lambda v: self._update_geom("wedge_angle_deg", v))
+            form.addRow("Compression Ramp Angle (θ):", wa_spin)
 
         self.container_layout.addWidget(box)
         self.container_layout.addStretch()

@@ -97,17 +97,31 @@ class TestGUIWidgets(unittest.TestCase):
         win.action_open_compressible_calculator()
         self.assertIn("Mach Number", win.diagnostics_view.toPlainText())
 
-        for b_id, _, _ in [
-            ("lid_driven_cavity", "", ""),
-            ("poiseuille_channel", "", ""),
-            ("cylinder_crossflow", "", ""),
-            ("backward_facing_step", "", ""),
-            ("buoyant_cavity", "", ""),
-            ("dam_break_vof", "", ""),
-            ("supersonic_wedge", "", ""),
+        for b_id in [
+            "lid_driven_cavity",
+            "poiseuille_channel",
+            "cylinder_crossflow",
+            "backward_facing_step",
+            "buoyant_cavity",
+            "dam_break_vof",
+            "supersonic_wedge",
+            "naca0012_airfoil",
+            "ahmed_body_aero",
+            "venturi_nozzle_flow",
+            "t_junction_mixing",
+            "heatsink_cooling",
         ]:
             win.action_load_and_verify_benchmark(b_id)
             self.assertIn("VERIFIED (100% Passed)", win.diagnostics_view.toPlainText())
+
+        # Test ParaView 3D Post-Processing filters (Slice, Clip Volume, Iso-Surface, Vector Glyphs, Vorticity)
+        for mode_idx in [2, 3, 4, 10, 11, 12, 13]:
+            win.viewport.mode_combo.setCurrentIndex(mode_idx)
+        win.viewport.axis_combo.setCurrentIndex(1)  # X-Plane
+        win.viewport.slice_slider.setValue(65)
+        win.viewport.cmap_combo.setCurrentIndex(2)  # viridis
+        win.viewport.chk_edges.setChecked(True)
+        win.viewport.mode_combo.setCurrentIndex(0)
 
 
 if __name__ == "__main__":

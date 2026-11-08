@@ -871,6 +871,15 @@ boundary
             (3 7 6 2)
         );
     }
+{% if domain_type == "t_junction_mixer" %}
+    inletBranch
+    {
+        type patch;
+        faces
+        (
+        );
+    }
+{% endif %}
     frontAndBack
     {
         type empty;

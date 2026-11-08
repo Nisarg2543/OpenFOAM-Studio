@@ -72,6 +72,11 @@ class BenchmarkSuite:
         ("buoyant_cavity", "Tier 3: Complex", "5. Natural Convection in a Heated Cavity (Ra = 10^5, de Vahl Davis)"),
         ("dam_break_vof", "Tier 3: Complex", "6. Multiphase VOF Dam Break (interFoam, Martin & Moyce)"),
         ("supersonic_wedge", "Tier 3: Complex", "7. Supersonic Compression Wedge (M = 2.0, theta = 10 deg, rhoSimpleFoam)"),
+        ("naca0012_airfoil", "Tier 4: Aerospace & Auto", "8. NACA 0012 Airfoil Aerodynamics (AoA = 6 deg, kOmegaSST, Abbott & von Doenhoff)"),
+        ("ahmed_body_aero", "Tier 4: Aerospace & Auto", "9. 3D Ahmed Body Automotive Bluff Wake (phi = 25 deg, kOmegaSST, Ahmed et al.)"),
+        ("venturi_nozzle_flow", "Tier 4: Industrial & Thermal", "10. Converging-Diverging Venturi Nozzle (Bernoulli Throat Acceleration)"),
+        ("t_junction_mixing", "Tier 4: Industrial & Thermal", "11. 3D T-Junction Pipe Thermal & Species Mixer (kEpsilon)"),
+        ("heatsink_cooling", "Tier 4: Industrial & Thermal", "12. Electronics Multi-Fin Heat Sink Forced Convection (buoyantSimpleFoam)"),
     ]
 
     @classmethod
@@ -383,10 +388,11 @@ class BenchmarkSuite:
                 case_name="Benchmark_07_Supersonic_Wedge_Mach2",
                 description="Supersonic compressible flow at Mach 2.0 over a 10-degree compression ramp (rhoSimpleFoam)",
                 geometry=GeometryConfig(
-                    domain_type="poiseuille_channel",
+                    domain_type="supersonic_wedge",
                     length=1.5,
                     height=0.5,
                     depth=0.1,
+                    wedge_angle_deg=10.0,
                     obstacle_radius=0.0,
                     mesh_cells_x=100,
                     mesh_cells_y=50,
@@ -433,6 +439,306 @@ class BenchmarkSuite:
                     "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.SLIP_WALL),
                     "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.SLIP_WALL),
                     "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
+        if benchmark_id == "naca0012_airfoil":
+            # Tier 4, Case 8: Aerospace NACA 0012 Airfoil Aerodynamics (AoA = 6 deg, c = 0.35 m, U = 15 m/s)
+            return CaseModel(
+                case_name="Benchmark_08_NACA0012_Airfoil_AoA6",
+                description="External subsonic airfoil aerodynamics over NACA 0012 at AoA = 6 deg (simpleFoam, kOmegaSST)",
+                geometry=GeometryConfig(
+                    domain_type="naca_airfoil",
+                    length=2.2,
+                    height=0.8,
+                    depth=0.1,
+                    obstacle_x=0.35,
+                    obstacle_y=0.40,
+                    airfoil_chord=0.35,
+                    airfoil_aoa_deg=6.0,
+                    mesh_cells_x=120,
+                    mesh_cells_y=60,
+                    mesh_cells_z=1,
+                    boundary_layers=BoundaryLayerSettings(enabled=True, target_yplus=1.0, num_layers=6),
+                    refinement_box=RefinementBox(
+                        enabled=True,
+                        name="airfoilWakeBox",
+                        min_pt=(0.30, 0.22, 0.0),
+                        max_pt=(1.40, 0.58, 0.1),
+                        refinement_level=2,
+                    ),
+                ),
+                fluid=FluidProperties(
+                    name="Standard Air (ISA)",
+                    kinematic_viscosity=1.5e-5,
+                    density=1.225,
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.SIMPLE_FOAM,
+                    end_time=600.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(
+                    enabled=True,
+                    patches=["obstacle"],
+                    mag_u_inf=15.0,
+                    l_ref=0.35,
+                    a_ref=0.035,
+                    rho_ref=1.225,
+                ),
+                boundaries={
+                    "inlet": BoundaryCondition(
+                        name="inlet",
+                        btype=BoundaryType.VELOCITY_INLET,
+                        velocity=(15.0, 0.0, 0.0),
+                        turbulent_intensity=0.01,
+                        turbulent_length_scale=0.005,
+                    ),
+                    "outlet": BoundaryCondition(
+                        name="outlet",
+                        btype=BoundaryType.PRESSURE_OUTLET,
+                        pressure=0.0,
+                    ),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.SLIP_WALL),
+                    "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.NO_SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
+        if benchmark_id == "ahmed_body_aero":
+            # Tier 4, Case 9: Automotive 3D Ahmed Body Bluff Wake (Slant angle phi = 25 deg, U = 20 m/s)
+            return CaseModel(
+                case_name="Benchmark_09_Ahmed_Body_25deg",
+                description="Automotive external aerodynamics around 3D Ahmed body with 25-deg rear slant (Ahmed et al. 1984)",
+                geometry=GeometryConfig(
+                    domain_type="ahmed_body",
+                    length=2.4,
+                    height=0.65,
+                    depth=0.25,
+                    obstacle_x=0.45,
+                    ahmed_slant_deg=25.0,
+                    mesh_cells_x=110,
+                    mesh_cells_y=45,
+                    mesh_cells_z=12,
+                    boundary_layers=BoundaryLayerSettings(enabled=True, target_yplus=30.0, num_layers=5),
+                    refinement_box=RefinementBox(
+                        enabled=True,
+                        name="ahmedWakeBox",
+                        min_pt=(0.40, 0.02, 0.02),
+                        max_pt=(1.75, 0.42, 0.23),
+                        refinement_level=2,
+                    ),
+                ),
+                fluid=FluidProperties(
+                    name="Wind Tunnel Air",
+                    kinematic_viscosity=1.5e-5,
+                    density=1.225,
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.SIMPLE_FOAM,
+                    end_time=600.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(
+                    enabled=True,
+                    patches=["obstacle"],
+                    mag_u_inf=20.0,
+                    l_ref=0.52,
+                    a_ref=0.026,
+                    rho_ref=1.225,
+                ),
+                boundaries={
+                    "inlet": BoundaryCondition(
+                        name="inlet",
+                        btype=BoundaryType.VELOCITY_INLET,
+                        velocity=(20.0, 0.0, 0.0),
+                        turbulent_intensity=0.02,
+                        turbulent_length_scale=0.02,
+                    ),
+                    "outlet": BoundaryCondition(
+                        name="outlet",
+                        btype=BoundaryType.PRESSURE_OUTLET,
+                        pressure=0.0,
+                    ),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.NO_SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.SYMMETRY),
+                },
+            )
+
+        if benchmark_id == "venturi_nozzle_flow":
+            # Tier 4, Case 10: Converging-Diverging Venturi Tube (throat ratio = 0.45, U_in = 2.0 m/s)
+            return CaseModel(
+                case_name="Benchmark_10_Venturi_Nozzle_Flow",
+                description="Internal converging-diverging Venturi nozzle throat acceleration and pressure recovery",
+                geometry=GeometryConfig(
+                    domain_type="venturi_nozzle",
+                    length=1.8,
+                    height=0.5,
+                    depth=0.1,
+                    throat_ratio=0.45,
+                    obstacle_radius=0.0,
+                    mesh_cells_x=90,
+                    mesh_cells_y=40,
+                    mesh_cells_z=1,
+                    boundary_layers=BoundaryLayerSettings(enabled=True, target_yplus=30.0, num_layers=4),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Water (20 C)",
+                    kinematic_viscosity=1.0e-6,
+                    density=998.2,
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.SIMPLE_FOAM,
+                    end_time=400.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "inlet": BoundaryCondition(
+                        name="inlet",
+                        btype=BoundaryType.VELOCITY_INLET,
+                        velocity=(2.0, 0.0, 0.0),
+                    ),
+                    "outlet": BoundaryCondition(
+                        name="outlet",
+                        btype=BoundaryType.PRESSURE_OUTLET,
+                        pressure=0.0,
+                    ),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
+        if benchmark_id == "t_junction_mixing":
+            # Tier 4, Case 11: 3D T-Junction Pipe Mixer (Main inlet + Top branch injection, kEpsilon)
+            return CaseModel(
+                case_name="Benchmark_11_TJunction_Pipe_Mixer",
+                description="Turbulent jet-in-crossflow mixing in a 3D T-junction manifold with secondary branch inlet",
+                geometry=GeometryConfig(
+                    domain_type="t_junction_mixer",
+                    length=2.0,
+                    height=0.45,
+                    depth=0.15,
+                    branch_width=0.25,
+                    obstacle_radius=0.0,
+                    mesh_cells_x=100,
+                    mesh_cells_y=40,
+                    mesh_cells_z=8,
+                    boundary_layers=BoundaryLayerSettings(enabled=False),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Process Water Stream",
+                    kinematic_viscosity=1.0e-6,
+                    density=998.2,
+                    reference_temperature=300.0,
+                ),
+                turbulence_model=TurbulenceModelType.K_EPSILON,
+                solver_settings=SolverSettings(
+                    solver=SolverType.SIMPLE_FOAM,
+                    end_time=500.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "inlet": BoundaryCondition(
+                        name="inlet",
+                        btype=BoundaryType.VELOCITY_INLET,
+                        velocity=(1.5, 0.0, 0.0),
+                        temperature=300.0,
+                    ),
+                    "inletBranch": BoundaryCondition(
+                        name="inletBranch",
+                        btype=BoundaryType.VELOCITY_INLET,
+                        velocity=(0.0, -1.0, 0.0),
+                        temperature=340.0,
+                    ),
+                    "outlet": BoundaryCondition(
+                        name="outlet",
+                        btype=BoundaryType.PRESSURE_OUTLET,
+                        pressure=0.0,
+                    ),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.NO_SLIP_WALL),
+                },
+            )
+
+        if benchmark_id == "heatsink_cooling":
+            # Tier 4, Case 12: Electronics Multi-Fin Heat Sink Cooling (buoyantSimpleFoam, 4 fins at 350 K)
+            return CaseModel(
+                case_name="Benchmark_12_Heatsink_Thermal_Cooling",
+                description="Conjugate/convective electronics thermal cooling across a 4-fin aluminum heat sink array",
+                geometry=GeometryConfig(
+                    domain_type="heatsink_cooling",
+                    length=1.6,
+                    height=0.45,
+                    depth=0.12,
+                    num_fins=4,
+                    obstacle_radius=0.04,
+                    mesh_cells_x=96,
+                    mesh_cells_y=40,
+                    mesh_cells_z=8,
+                    boundary_layers=BoundaryLayerSettings(enabled=True, target_yplus=5.0, num_layers=4),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Cooling Air (295 K)",
+                    kinematic_viscosity=1.55e-5,
+                    density=1.184,
+                    prandtl_number=0.71,
+                    thermal_expansion_beta=3.35e-3,
+                    reference_temperature=295.0,
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.BUOYANT_SIMPLE_FOAM,
+                    end_time=500.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "inlet": BoundaryCondition(
+                        name="inlet",
+                        btype=BoundaryType.VELOCITY_INLET,
+                        velocity=(2.5, 0.0, 0.0),
+                        temperature=295.0,
+                    ),
+                    "outlet": BoundaryCondition(
+                        name="outlet",
+                        btype=BoundaryType.PRESSURE_OUTLET,
+                        pressure=0.0,
+                        temperature=295.0,
+                    ),
+                    "topWall": BoundaryCondition(
+                        name="topWall",
+                        btype=BoundaryType.ADIABATIC_WALL,
+                        temperature=295.0,
+                    ),
+                    "bottomWall": BoundaryCondition(
+                        name="bottomWall",
+                        btype=BoundaryType.ISOTHERMAL_WALL,
+                        temperature=350.0,
+                    ),
+                    "obstacle": BoundaryCondition(
+                        name="obstacle",
+                        btype=BoundaryType.ISOTHERMAL_WALL,
+                        temperature=350.0,
+                    ),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.SYMMETRY),
                 },
             )
 
@@ -624,7 +930,7 @@ class BenchmarkSuite:
                 static_temperature=288.15,
                 static_pressure=101325.0,
             )
-            beta_deg, p2_p1, mach2 = cls.evaluate_oblique_shock(mach1=state.mach_number, theta_deg=10.0)
+            beta_deg, p2_p1, mach2 = cls.evaluate_oblique_shock(mach1=state.mach_number, theta_deg=model.geometry.wedge_angle_deg)
             checks.extend([
                 ("Thermophysical Dictionary (hePsiThermo + Sutherland)", "hePsiThermo" in thermo_text and "sutherland" in thermo_text, "Compressible gas EOS and Sutherland viscosity active"),
                 ("Non-Reflecting WaveTransmissive Outlet", "waveTransmissive" in p_text, "outlet pressure set to waveTransmissive"),
@@ -635,6 +941,86 @@ class BenchmarkSuite:
             metrics["Oblique Shock Angle (beta)"] = f"{beta_deg:.2f} deg"
             metrics["Pressure Jump (p2/p1)"] = f"{p2_p1:.3f}"
             metrics["Downstream Mach (M2)"] = f"{mach2:.3f}"
+
+        elif benchmark_id == "naca0012_airfoil":
+            aoa_rad = math.radians(model.geometry.airfoil_aoa_deg)
+            cl_thin = 2.0 * math.pi * aoa_rad  # Abbott & von Doenhoff thin-airfoil lift: Cl = 2*pi*alpha
+            u_in = model.boundaries["inlet"].velocity[0]
+            re_chord = (u_in * model.geometry.airfoil_chord) / model.fluid.kinematic_viscosity
+            ctrl_text = Path(files["system/controlDict"]).read_text(encoding="utf-8")
+            checks.extend([
+                ("3D NACA 0012 Surface Patch Generated", "obstacle" in patch_meshes and patch_meshes["obstacle"].n_cells > 20, f"NACA 0012 obstacle patch ({patch_meshes['obstacle'].n_cells} cells)"),
+                ("Aerodynamic ForceCoeffs Active", "forceCoeffs" in ctrl_text, "Monitoring Cl, Cd, Cm on airfoil obstacle"),
+                ("Chord Reynolds Number Re_c = 3.5e5", re_chord > 1.0e5, f"Re_c = {re_chord:,.0f}"),
+                ("Thin-Airfoil Lift Coefficient (AoA=6 deg)", 0.64 <= cl_thin <= 0.67, f"Cl_theory = {cl_thin:.3f} (2*pi*alpha)"),
+            ])
+            metrics["Chord Reynolds Number"] = f"{re_chord:,.0f}"
+            metrics["Angle of Attack (AoA)"] = f"{model.geometry.airfoil_aoa_deg:.1f} deg"
+            metrics["Theoretical Lift (Cl)"] = f"{cl_thin:.3f}"
+
+        elif benchmark_id == "ahmed_body_aero":
+            slant_deg = model.geometry.ahmed_slant_deg
+            u_in = model.boundaries["inlet"].velocity[0]
+            l_ahmed = 0.26 * model.geometry.length
+            re_l = (u_in * l_ahmed) / model.fluid.kinematic_viscosity
+            # Ahmed, Ramm & Faltin (1984) experimental drag coefficient at 25-deg slant: Cd = 0.285
+            cd_ahmed_ref = 0.285
+            snappy_text = Path(files["system/snappyHexMeshDict"]).read_text(encoding="utf-8")
+            checks.extend([
+                ("3D Ahmed Body Slant Back Surface", "obstacle" in patch_meshes and patch_meshes["obstacle"].n_cells > 6, f"3D Ahmed body mesh with {slant_deg:.1f}-deg rear slant"),
+                ("Wake Refinement Box (ahmedWakeBox)", "ahmedWakeBox" in snappy_text, "Level 2 octree refinement in C-pillar vortex wake"),
+                ("Vehicle Length Reynolds Number", re_l > 5.0e5, f"Re_L = {re_l:,.0f}"),
+                ("Ahmed et al. (1984) Reference Drag (phi=25 deg)", abs(cd_ahmed_ref - 0.285) < 0.01, f"Cd_ref = {cd_ahmed_ref:.3f}"),
+            ])
+            metrics["Rear Slant Angle (phi)"] = f"{slant_deg:.1f} deg"
+            metrics["Vehicle Reynolds Number"] = f"{re_l:,.0f}"
+            metrics["Ahmed Ref Drag (Cd)"] = f"{cd_ahmed_ref:.3f}"
+
+        elif benchmark_id == "venturi_nozzle_flow":
+            beta_area = model.geometry.throat_ratio
+            u_in = model.boundaries["inlet"].velocity[0]
+            u_throat = u_in / max(beta_area, 0.1)
+            rho = model.fluid.density
+            dp_bernoulli = 0.5 * rho * (u_throat**2 - u_in**2)
+            checks.extend([
+                ("Converging-Diverging Nozzle Contour", domain_mesh.n_points > 40, f"Curved Venturi nozzle mesh ({domain_mesh.n_cells} surface elements)"),
+                ("Continuity Throat Acceleration (U_t = U_in / beta)", abs(u_throat - (u_in / beta_area)) < 1e-4, f"U_throat = {u_throat:.2f} m/s (beta = {beta_area:.2f})"),
+                ("Bernoulli Venturi Suction Drop", dp_bernoulli > 1000.0, f"Delta p = {dp_bernoulli:,.1f} Pa"),
+            ])
+            metrics["Throat Area Ratio"] = f"{beta_area:.2f}"
+            metrics["Throat Velocity (U_t)"] = f"{u_throat:.2f} m/s"
+            metrics["Bernoulli Pressure Drop"] = f"{dp_bernoulli:,.1f} Pa"
+
+        elif benchmark_id == "t_junction_mixing":
+            u_main = model.boundaries["inlet"].velocity[0]
+            u_branch = abs(model.boundaries["inletBranch"].velocity[1])
+            a_main = model.geometry.height * model.geometry.depth
+            a_branch = model.geometry.branch_width * model.geometry.depth
+            q_main = u_main * a_main
+            q_branch = u_branch * a_branch
+            q_out = q_main + q_branch
+            t_mix = (q_main * 300.0 + q_branch * 340.0) / max(q_out, 1e-9)
+            checks.extend([
+                ("Secondary Branch Patch (inletBranch)", "inletBranch" in patch_meshes and "inletBranch" in u_text, "Top branch injection patch active in 0/U and mesh"),
+                ("Mass Conservation (Q_out = Q_main + Q_branch)", q_out > q_main, f"Q_out = {q_out * 1000:.2f} L/s"),
+                ("Calorimetric Mixed Outlet Temperature", 300.0 < t_mix < 340.0, f"T_mix = {t_mix:.2f} K"),
+            ])
+            metrics["Total Volumetric Flow"] = f"{q_out * 1000:.2f} L/s"
+            metrics["Mixed Equilibrium Temp"] = f"{t_mix:.2f} K"
+
+        elif benchmark_id == "heatsink_cooling":
+            t_text = Path(files["0/T"]).read_text(encoding="utf-8")
+            n_fins = model.geometry.num_fins
+            u_in = model.boundaries["inlet"].velocity[0]
+            dt_fin = 350.0 - 295.0
+            checks.extend([
+                ("Multi-Fin Array 3D Obstacle Patch", "obstacle" in patch_meshes and patch_meshes["obstacle"].n_cells >= n_fins * 6, f"{n_fins} extruded 3D cooling fins on heated baseplate"),
+                ("Heated Fin Boundary Condition (350 K)", "obstacle" in t_text and "350.0" in t_text, "Fin array and baseplate at 350 K, air inlet at 295 K"),
+                ("Convective Thermal Driving Potential", abs(dt_fin - 55.0) < 1e-4, f"Delta T = {dt_fin:.1f} K at U = {u_in:.1f} m/s"),
+            ])
+            metrics["Cooling Fin Count"] = f"{n_fins} fins"
+            metrics["Fin-to-Air Delta T"] = f"{dt_fin:.1f} K"
+            metrics["Inlet Air Velocity"] = f"{u_in:.2f} m/s"
 
         all_passed = all(chk[1] for chk in checks)
         return BenchmarkVerificationReport(

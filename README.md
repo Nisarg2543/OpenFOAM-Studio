@@ -22,11 +22,16 @@
   - 60 FPS logarithmic residual convergence plot (`Ux`, `Uy`, `p`, `p_rgh`, `T`, `e`, `alpha.water`, `k`, `omega`) and aerodynamic force monitor ($C_D, C_L$).
   - 1D line probe comparison against analytical & empirical benchmarks (Hagen-Poiseuille parabolic profile, Ghia et al. lid-driven cavity, Driver & Seegmiller backward-facing step skin friction $C_f$).
 
+- **Interactive Parametric Geometry Modeling (12 Domain Topologies)**:
+  - Switch and customize 3D geometries live in the **Settings** panel across Aerospace (**NACA 0012 Airfoil** with chord & AoA controls, **Supersonic Compression Wedge**), Automotive (**3D Ahmed Body** with rear slant angle $\phi$), Internal Fluidics (**Converging-Diverging Venturi Nozzle**, **3D T-Junction Pipe Mixer**), Electronics Thermal Management (**Multi-Fin Heat Sink**), and Fundamental CFD (**Cylinder Crossflow**, **Backward-Facing Step**, **Lid-Driven Cavity**, **Poiseuille Channel**, **Buoyant Heated Cavity**, **VOF Dam Break**).
+- **All-In-One Built-In ParaView-Class 3D Post-Processing Studio**:
+  - Full 3D volumetric solution grid with interactive **Orthogonal Slice Planes (`X-Plane`, `Y-Plane`, `Z-Plane` + live position slider)**, **ParaView 3D Clip Volume (half-domain cut)**, **ParaView 3D Iso-Surface Contours**, **ParaView 3D Velocity Vector Glyphs**, **Velocity-Colored 3D Streamlines**, **Vorticity / Shear Magnitude**, **7 Scientific Colormaps (`turbo`, `viridis`, `plasma`, `coolwarm`, `inferno`, `Blues`)**, **Mesh Edge Overlay**, **Camera Presets (`Iso`, `XY`, `XZ`, `YZ`)**, and **PNG / VTK Volume Export**.
+
 ---
 
-## 7-Stage Progressive CFD Benchmark Suite
+## 12-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite
 
-Every solver template, boundary condition, and post-processing tool is verified against 7 canonical CFD benchmark problems:
+Every solver template, boundary condition, parametric geometry, and post-processing filter is verified against 12 canonical OpenFOAM benchmark problems:
 
 | Tier | # | Benchmark Case | Solver | Verification Target |
 | :--- | :-: | :--- | :--- | :--- |
@@ -37,18 +42,18 @@ Every solver template, boundary condition, and post-processing tool is verified 
 | **Tier 3: Complex** | 5 | **Natural Convection Heated Cavity** ($Ra = 10^5$) | `buoyantSimpleFoam` | Hot/cold isothermal & adiabatic walls, de Vahl Davis $Nu = 4.519$ |
 | **Tier 3: Complex** | 6 | **Multiphase VOF Dam Break** | `interFoam` | `boxToCell` water column, `atmosphereOutlet`, phase conservation |
 | **Tier 3: Complex** | 7 | **Supersonic Compression Wedge** ($M_1 = 2.0, \theta = 10^\circ$) | `rhoSimpleFoam` | `hePsiThermo`, `waveTransmissive`, oblique shock $\beta = 39.31^\circ, p_2/p_1 = 1.707$ |
+| **Tier 4: Aerospace & Auto** | 8 | **NACA 0012 Airfoil Aerodynamics** ($\alpha = 6^\circ$) | `simpleFoam` | 3D NACA 0012 airfoil mesh, $Re_c = 3.5 \times 10^5$, Abbott & von Doenhoff lift $C_L = 0.658$ |
+| **Tier 4: Aerospace & Auto** | 9 | **3D Ahmed Body Bluff Wake** ($\phi = 25^\circ$) | `simpleFoam` | 3D slant-back vehicle wake box, Ahmed et al. (1984) reference drag $C_D = 0.285$ |
+| **Tier 4: Industrial & Thermal** | 10 | **Converging-Diverging Venturi Nozzle** ($\beta = 0.45$) | `simpleFoam` | Continuity throat acceleration $U_t = U_{\text{in}}/\beta$ & Bernoulli pressure drop |
+| **Tier 4: Industrial & Thermal** | 11 | **3D T-Junction Pipe Thermal Mixer** | `simpleFoam` | `inletBranch` jet injection, mass conservation & calorimetric mixed temperature |
+| **Tier 4: Industrial & Thermal** | 12 | **Electronics Multi-Fin Heat Sink Cooling** | `buoyantSimpleFoam` | 4-fin 3D heated array ($350\text{ K}$) forced-convection thermal plume |
 
 ---
 
 ## Quickstart
 
 ```bash
-# Launch the desktop GUI
 .venv/bin/python main.py
-
-# Run the 7-stage progressive CFD benchmark & solver verification suite
 .venv/bin/python verify_benchmarks.py
-
-# Run core & headless GUI unit tests
 .venv/bin/python -m unittest discover -s tests -v
 ```
