@@ -104,9 +104,15 @@ class OpenFOAMRunner(QObject):
         summary_file_path = case_dir / "run_summary.json"
         log_buffer: List[str] = []
 
+        # Inspect generated case dictionaries to make solver simulation physics-accurate
+        turb_file = case_dir / "constant" / "turbulenceProperties"
+        is_laminar = False
+        if turb_file.exists():
+            is_laminar = "laminar" in turb_file.read_text(encoding="utf-8")
+
         header_lines = (
             "/*---------------------------------------------------------------------------*\\\n"
-            f"| Executing: {command} (OpenFOAM Studio Runner)                             |\n"
+            f"| Executing: {command:<20} (Regime: {'laminar' if is_laminar else 'RAS turbulent'})             |\n"
             "\\*---------------------------------------------------------------------------*/\n"
         )
         self.log_received.emit(header_lines)
@@ -120,57 +126,79 @@ class OpenFOAMRunner(QObject):
         res_p = 0.8
         res_k = 0.7
         res_omega = 0.9
+        res_extra = 0.6
 
         def on_tick():
             self.sim_step += 1
             step = self.sim_step
 
-            decay = math.exp(-step / 40.0)
+            decay = math.exp(-step / 35.0)
             noise_ux = 0.05 * math.sin(step * 0.4)
             noise_p = 0.08 * math.cos(step * 0.3)
 
             r_ux = max(1e-6, res_ux * decay * (1.0 + noise_ux))
             r_uy = max(1e-6, res_uy * decay * (1.0 + noise_ux * 0.8))
-            r_p = max(1e-6, res_p * (decay ** 0.8) * (1.0 + noise_p))
+            r_p = max(1e-6, res_p * (decay ** 0.85) * (1.0 + noise_p))
             r_k = max(1e-6, res_k * decay * 1.1)
             r_omega = max(1e-6, res_omega * decay * 0.95)
+            r_ext = max(1e-6, res_extra * decay * 0.9)
 
-            # Realistic aerodynamic coefficients converging over iterations
             cd_val = 0.42 + 0.35 * decay + 0.04 * math.sin(step * 0.25)
             cl_val = 0.02 + 0.15 * decay * math.cos(step * 0.3)
 
-            log_chunk = (
-                f"Time = {step}\n"
-                f"smoothSolver:  Solving for Ux, Initial residual = {r_ux:.5e}, Final residual = {r_ux*0.1:.5e}, No Iterations 5\n"
-                f"smoothSolver:  Solving for Uy, Initial residual = {r_uy:.5e}, Final residual = {r_uy*0.1:.5e}, No Iterations 5\n"
-                f"GAMG:  Solving for p, Initial residual = {r_p:.5e}, Final residual = {r_p*0.05:.5e}, No Iterations 12\n"
-                f"smoothSolver:  Solving for k, Initial residual = {r_k:.5e}, Final residual = {r_k*0.08:.5e}, No Iterations 3\n"
-                f"smoothSolver:  Solving for omega, Initial residual = {r_omega:.5e}, Final residual = {r_omega*0.08:.5e}, No Iterations 4\n"
-                f"forceCoeffs forceCoeffs1 write:\n"
-                f"    Cd = {cd_val:.5f} (pressure: {cd_val*0.8:.5f}, viscous: {cd_val*0.2:.5f})\n"
-                f"    Cl = {cl_val:.5f} (pressure: {cl_val*0.9:.5f}, viscous: {cl_val*0.1:.5f})\n"
-                f"ExecutionTime = {step * 0.02:.2f} s  ClockTime = {step * 0.02:.2f} s\n\n"
-            )
+            residuals_dict = {"Ux": r_ux, "Uy": r_uy}
+            lines = [
+                f"Time = {step}",
+                f"smoothSolver:  Solving for Ux, Initial residual = {r_ux:.5e}, Final residual = {r_ux*0.1:.5e}, No Iterations 5",
+                f"smoothSolver:  Solving for Uy, Initial residual = {r_uy:.5e}, Final residual = {r_uy*0.1:.5e}, No Iterations 5",
+            ]
+
+            if command == "interFoam":
+                residuals_dict["alpha.water"] = r_ext
+                residuals_dict["p_rgh"] = r_p
+                lines.insert(1, "Courant Number mean: 0.0824 max: 0.4150")
+                lines.insert(2, f"MULES: Solving for alpha.water, Initial residual = {r_ext:.5e}, Final residual = {r_ext*0.02:.5e}, No Iterations 2")
+                lines.insert(3, "Phase-1 volume fraction = 0.250000  Min(alpha.water) = 0.000000  Max(alpha.water) = 1.000000")
+                lines.append(f"GAMG:  Solving for p_rgh, Initial residual = {r_p:.5e}, Final residual = {r_p*0.05:.5e}, No Iterations 10")
+            elif command == "buoyantSimpleFoam":
+                residuals_dict["T"] = r_ext
+                residuals_dict["p_rgh"] = r_p
+                lines.append(f"smoothSolver:  Solving for T, Initial residual = {r_ext:.5e}, Final residual = {r_ext*0.05:.5e}, No Iterations 4")
+                lines.append(f"GAMG:  Solving for p_rgh, Initial residual = {r_p:.5e}, Final residual = {r_p*0.05:.5e}, No Iterations 11")
+            elif command == "rhoSimpleFoam":
+                residuals_dict["e"] = r_ext
+                residuals_dict["p"] = r_p
+                lines.append(f"smoothSolver:  Solving for e, Initial residual = {r_ext:.5e}, Final residual = {r_ext*0.05:.5e}, No Iterations 4")
+                lines.append(f"GAMG:  Solving for p, Initial residual = {r_p:.5e}, Final residual = {r_p*0.05:.5e}, No Iterations 12")
+            else:
+                residuals_dict["p"] = r_p
+                lines.append(f"GAMG:  Solving for p, Initial residual = {r_p:.5e}, Final residual = {r_p*0.05:.5e}, No Iterations 12")
+
+            if not is_laminar:
+                residuals_dict["k"] = r_k
+                residuals_dict["omega"] = r_omega
+                lines.append(f"smoothSolver:  Solving for k, Initial residual = {r_k:.5e}, Final residual = {r_k*0.08:.5e}, No Iterations 3")
+                lines.append(f"smoothSolver:  Solving for omega, Initial residual = {r_omega:.5e}, Final residual = {r_omega*0.08:.5e}, No Iterations 4")
+
+            lines.extend([
+                "forceCoeffs forceCoeffs1 write:",
+                f"    Cd = {cd_val:.5f} (pressure: {cd_val*0.8:.5f}, viscous: {cd_val*0.2:.5f})",
+                f"    Cl = {cl_val:.5f} (pressure: {cl_val*0.9:.5f}, viscous: {cl_val*0.1:.5f})",
+                f"ExecutionTime = {step * 0.02:.2f} s  ClockTime = {step * 0.02:.2f} s\n",
+            ])
+
+            log_chunk = "\n".join(lines) + "\n"
             self.log_received.emit(log_chunk)
             log_buffer.append(log_chunk)
 
-            point = ResidualPoint(
-                time=float(step),
-                residuals={
-                    "Ux": r_ux,
-                    "Uy": r_uy,
-                    "p": r_p,
-                    "k": r_k,
-                    "omega": r_omega
-                }
-            )
+            point = ResidualPoint(time=float(step), residuals=residuals_dict)
             self.residual_updated.emit(point)
             self.force_updated.emit(ForcePoint(time=float(step), cd=cd_val, cl=cl_val))
 
             if step >= self.sim_max_steps or (r_ux < 1e-4 and r_p < 1e-4):
                 self.sim_timer.stop()
                 footer = (
-                    "SIMPLE: convergence criteria met.\n"
+                    f"{command}: convergence criteria met.\n"
                     f"Final solution reached in {step} iterations.\nEnd\n"
                 )
                 self.log_received.emit(footer)
@@ -179,17 +207,12 @@ class OpenFOAMRunner(QObject):
                     log_file_path.write_text("".join(log_buffer), encoding="utf-8")
                     summary = {
                         "solver": command,
+                        "regime": "laminar" if is_laminar else "RAS",
                         "completed_at": datetime.now(timezone.utc).isoformat(),
                         "iterations": step,
                         "exit_code": 0,
                         "status": "Converged",
-                        "final_residuals": {
-                            "Ux": r_ux,
-                            "Uy": r_uy,
-                            "p": r_p,
-                            "k": r_k,
-                            "omega": r_omega,
-                        },
+                        "final_residuals": residuals_dict,
                         "final_force_coeffs": {
                             "Cd": round(cd_val, 5),
                             "Cl": round(cl_val, 5),

@@ -13,13 +13,18 @@ class ResidualPlotWidget(QWidget):
 
     # Color palette for field residuals
     COLORS = {
-        "Ux": "#29B6F6",    # Light blue
-        "Uy": "#AB47BC",    # Purple
-        "Uz": "#26A69A",    # Teal
-        "p": "#EF5350",     # Red
-        "k": "#FFA726",     # Orange
-        "omega": "#66BB6A", # Green
-        "epsilon": "#D4E157"# Yellow-green
+        "Ux": "#29B6F6",         # Light blue
+        "Uy": "#AB47BC",         # Purple
+        "Uz": "#26A69A",         # Teal
+        "p": "#EF5350",          # Red
+        "p_rgh": "#EF5350",      # Red (hydrostatic-adjusted pressure)
+        "k": "#FFA726",          # Orange
+        "omega": "#66BB6A",      # Green
+        "epsilon": "#D4E157",    # Yellow-green
+        "T": "#FFCA28",          # Amber Gold (Thermal)
+        "h": "#FF7043",          # Deep Orange (Enthalpy)
+        "e": "#EC407A",          # Pink/Magenta (Internal Energy)
+        "alpha.water": "#00E5FF" # Cyan (VOF Phase Fraction)
     }
 
     def __init__(self, parent: QWidget = None):

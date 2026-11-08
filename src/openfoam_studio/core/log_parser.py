@@ -25,7 +25,7 @@ class OpenFOAMLogParser:
     # Regex patterns for standard OpenFOAM solvers (simpleFoam, pimpleFoam, buoyantSimpleFoam)
     TIME_PATTERN = re.compile(r"^\s*Time\s*=\s*([0-9\.\-eE\+]+)")
     SOLVING_PATTERN = re.compile(
-        r"Solving for (Ux|Uy|Uz|p|p_rgh|k|omega|epsilon|nuTilda|T|h),\s*Initial residual\s*=\s*([0-9\.\-eE\+]+)"
+        r"Solving for (Ux|Uy|Uz|p|p_rgh|k|omega|epsilon|nuTilda|T|h|e|alpha\.water),\s*Initial residual\s*=\s*([0-9\.\-eE\+]+)"
     )
     CONVERGED_PATTERN = re.compile(r"convergence criteria met", re.IGNORECASE)
     EXEC_TIME_PATTERN = re.compile(r"ExecutionTime\s*=\s*([0-9\.]+) s")

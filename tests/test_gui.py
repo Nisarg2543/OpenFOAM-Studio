@@ -15,6 +15,7 @@ from openfoam_studio.views.residual_plot import ResidualPlotWidget
 from openfoam_studio.views.force_plot import ForcePlotWidget
 from openfoam_studio.views.probe_plot import ProbePlotWidget
 from openfoam_studio.views.snappy_refinement_dialog import SnappyRefinementDialog
+from openfoam_studio.views.main_window import MainWindow
 from openfoam_studio.core.log_parser import ResidualPoint, ForcePoint
 
 
@@ -79,6 +80,34 @@ class TestGUIWidgets(unittest.TestCase):
         s_dlg._on_accept()
         self.assertEqual(model.geometry.refinement_box.refinement_level, 3)
         self.assertAlmostEqual(model.geometry.refinement_box.max_pt[0], 1.75)
+
+        # MainWindow & Docked Monitor/Diagnostics + All 7 Benchmark Presets
+        win = MainWindow()
+        self.assertFalse(win.bottom_dock.isFloating())
+        self.assertFalse(win.tree_dock.isFloating())
+        self.assertFalse(win.prop_dock.isFloating())
+
+        win.action_mesh_quality_diagnostics()
+        self.assertEqual(win.bottom_tabs.currentIndex(), 4)
+        self.assertIn("Finite Volume Mesh Quality Diagnostics", win.diagnostics_view.toPlainText())
+
+        win.action_open_yplus_calculator()
+        self.assertIn("Required First Cell Height", win.diagnostics_view.toPlainText())
+
+        win.action_open_compressible_calculator()
+        self.assertIn("Mach Number", win.diagnostics_view.toPlainText())
+
+        for b_id, _, _ in [
+            ("lid_driven_cavity", "", ""),
+            ("poiseuille_channel", "", ""),
+            ("cylinder_crossflow", "", ""),
+            ("backward_facing_step", "", ""),
+            ("buoyant_cavity", "", ""),
+            ("dam_break_vof", "", ""),
+            ("supersonic_wedge", "", ""),
+        ]:
+            win.action_load_and_verify_benchmark(b_id)
+            self.assertIn("VERIFIED (100% Passed)", win.diagnostics_view.toPlainText())
 
 
 if __name__ == "__main__":

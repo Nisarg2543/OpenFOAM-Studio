@@ -414,17 +414,38 @@ class MainWindow(QMainWindow):
             elif key == "streamlines":
                 self.viewport.mode_combo.setCurrentIndex(4)
 
-    def _on_model_modified(self):
-        self.viewport.rebuild_scene_from_model(self.case_model)
+    def _load_model_into_ui(self):
+        """Synchronize the active CaseModel across the tree, property panel, 3D viewport, and toolbar."""
+        self.property_panel.set_model(self.case_model)
         self.model_tree.populate_from_model(self.case_model)
-        inlet_bc = self.case_model.boundaries.get("inlet")
-        u_in = inlet_bc.velocity[0] if inlet_bc else 1.0
+        self.viewport.rebuild_scene_from_model(self.case_model)
+        first_patch = next(iter(self.case_model.boundaries.keys()), "inlet")
+        self.property_panel.show_node_properties("boundary", first_patch)
+        inlet_bc = self.case_model.boundaries.get("inlet") or self.case_model.boundaries.get("topWall")
+        u_in = abs(inlet_bc.velocity[0]) if inlet_bc else 1.0
         self.probe_plot.set_domain_params(
             self.case_model.geometry.length,
             self.case_model.geometry.height,
             self.case_model.geometry.depth,
             u_in
         )
+        solver_name = self.case_model.solver_settings.solver.value
+        self.action_run.setText(f"▶ Run {solver_name}")
+        self.setWindowTitle(f"OpenFOAM Studio — {self.case_model.case_name}")
+
+    def _on_model_modified(self):
+        self.viewport.rebuild_scene_from_model(self.case_model)
+        self.model_tree.populate_from_model(self.case_model)
+        inlet_bc = self.case_model.boundaries.get("inlet") or self.case_model.boundaries.get("topWall")
+        u_in = abs(inlet_bc.velocity[0]) if inlet_bc else 1.0
+        self.probe_plot.set_domain_params(
+            self.case_model.geometry.length,
+            self.case_model.geometry.height,
+            self.case_model.geometry.depth,
+            u_in
+        )
+        solver_name = self.case_model.solver_settings.solver.value
+        self.action_run.setText(f"▶ Run {solver_name}")
         self._update_undo_redo_actions()
 
     def _update_undo_redo_actions(self):
@@ -640,7 +661,7 @@ class MainWindow(QMainWindow):
         else:
             self.probe_plot.probe_type_combo.setCurrentIndex(0)
 
-        report = BenchmarkSuite.verify_benchmark(benchmark_id, self.case_output_dir.parent)
+        report = BenchmarkSuite.verify_benchmark(benchmark_id, self.case_output_dir)
 
         checks_html = "".join(
             f"• <span style='color:{'#00E676' if ok else '#FF5252'};'><b>{'PASS' if ok else 'FAIL'}</b></span> — {name}: <i>{detail}</i><br>"
@@ -655,16 +676,16 @@ class MainWindow(QMainWindow):
             f"<b>Key Physics Metrics:</b><br>{metrics_html}<br>"
             f"<b>Verification Checks:</b><br>{checks_html}"
         )
-        self.console.appendPlainText(f"\n[Benchmark Loaded & Verified] {report.title}")
+        self.console.append(f"\n[Benchmark Loaded & Verified] {report.title}")
         for name, ok, detail in report.checks:
-            self.console.appendPlainText(f"  [{'PASS' if ok else 'FAIL'}] {name}: {detail}")
+            self.console.append(f"  [{'PASS' if ok else 'FAIL'}] {name}: {detail}")
 
         self._show_docked_diagnostics(html)
         self.status_bar.showMessage(f"Loaded & Verified: {report.title}")
 
     def action_verify_all_benchmarks(self):
         """Run automated verification across all 7 canonical CFD benchmarks in docked panel."""
-        reports = BenchmarkSuite.verify_all_benchmarks(self.case_output_dir.parent)
+        reports = BenchmarkSuite.verify_all_benchmarks(self.case_output_dir)
         passed_count = sum(1 for r in reports if r.passed)
         rows = "".join(
             f"• <span style='color:{'#00E676' if r.passed else '#FF5252'};'><b>{'PASS' if r.passed else 'FAIL'}</b></span> — "
