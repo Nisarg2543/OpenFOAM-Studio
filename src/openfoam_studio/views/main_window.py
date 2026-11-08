@@ -131,29 +131,35 @@ class MainWindow(QMainWindow):
         self.property_panel.show_node_properties("boundary", "inlet")
 
     def _init_ui(self):
-        # 1. Central 3D Viewport
+        # Give the bottom-left corner to the Left Dock Area so the left panel (Model Builder + Settings)
+        # spans the full vertical height on the left, and Monitor & Diagnostics sits NEXT to it under the 3D Viewport
+        self.setCorner(Qt.TopLeftCorner, Qt.LeftDockWidgetArea)
+        self.setCorner(Qt.BottomLeftCorner, Qt.LeftDockWidgetArea)
+
+        # 1. Central 3D Viewport (Top-Right)
         self.viewport = Viewport3D(self)
         self.setCentralWidget(self.viewport)
 
-        # 2. Left Dock: Model Tree (Strictly docked inside main window)
+        # 2. Left Dock (Top): Model Builder (Workspace Tree)
         self.tree_dock = QDockWidget("Model Builder", self)
         self.tree_dock.setFeatures(QDockWidget.NoDockWidgetFeatures)
         self.tree_dock.setFloating(False)
         self.model_tree = ModelTreeWidget(self)
         self.tree_dock.setWidget(self.model_tree)
-        self.tree_dock.setMinimumWidth(270)
+        self.tree_dock.setMinimumWidth(330)
         self.addDockWidget(Qt.LeftDockWidgetArea, self.tree_dock)
 
-        # 3. Right Dock: Property Settings (Strictly docked inside main window)
+        # 3. Left Dock (Bottom, under Model Builder): Settings
         self.prop_dock = QDockWidget("Settings", self)
         self.prop_dock.setFeatures(QDockWidget.NoDockWidgetFeatures)
         self.prop_dock.setFloating(False)
         self.property_panel = PropertyPanel(self, command_stack=self.command_stack)
         self.prop_dock.setWidget(self.property_panel)
         self.prop_dock.setMinimumWidth(330)
-        self.addDockWidget(Qt.RightDockWidgetArea, self.prop_dock)
+        self.addDockWidget(Qt.LeftDockWidgetArea, self.prop_dock)
+        self.splitDockWidget(self.tree_dock, self.prop_dock, Qt.Vertical)
 
-        # 4. Bottom Dock: Monitor & Diagnostics (Strictly docked inside main window)
+        # 4. Bottom Dock (Next to Left Panel, directly below 3D Viewport): Monitor & Diagnostics
         self.bottom_dock = QDockWidget("Monitor & Diagnostics", self)
         self.bottom_dock.setFeatures(QDockWidget.NoDockWidgetFeatures)
         self.bottom_dock.setFloating(False)
