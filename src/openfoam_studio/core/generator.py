@@ -45,11 +45,19 @@ boundaryField
     {% if bc.btype == "velocityInlet" %}
         type            fixedValue;
         value           uniform ({{ bc.velocity[0] }} {{ bc.velocity[1] }} {{ bc.velocity[2] }});
+    {% elif bc.btype == "movingWall" %}
+        type            movingWallVelocity;
+        value           uniform ({{ bc.velocity[0] }} {{ bc.velocity[1] }} {{ bc.velocity[2] }});
     {% elif bc.btype == "pressureOutlet" %}
         type            inletOutlet;
         inletValue      uniform (0 0 0);
         value           uniform ({{ bc.velocity[0] }} {{ bc.velocity[1] }} {{ bc.velocity[2] }});
-    {% elif bc.btype == "noSlipWall" %}
+    {% elif bc.btype == "atmosphereOutlet" %}
+        type            pressureInletOutletVelocity;
+        value           uniform (0 0 0);
+    {% elif bc.btype == "waveTransmissive" %}
+        type            zeroGradient;
+    {% elif bc.btype == "noSlipWall" or bc.btype == "isothermalWall" or bc.btype == "adiabaticWall" %}
         type            noSlip;
     {% elif bc.btype == "slipWall" %}
         type            slip;
@@ -80,9 +88,20 @@ boundaryField
     {% if bc.btype == "pressureOutlet" %}
         type            fixedValue;
         value           uniform {{ bc.pressure }};
+    {% elif bc.btype == "atmosphereOutlet" %}
+        type            totalPressure;
+        p0              uniform {{ bc.pressure }};
+    {% elif bc.btype == "waveTransmissive" %}
+        type            waveTransmissive;
+        field           p;
+        psi             thermo:psi;
+        gamma           1.4;
+        fieldInf        {{ bc.pressure }};
+        lInf            1.0;
+        value           uniform {{ bc.pressure }};
     {% elif bc.btype == "velocityInlet" %}
         type            zeroGradient;
-    {% elif bc.btype == "noSlipWall" or bc.btype == "slipWall" %}
+    {% elif bc.btype == "noSlipWall" or bc.btype == "movingWall" or bc.btype == "isothermalWall" or bc.btype == "adiabaticWall" or bc.btype == "slipWall" %}
         type            zeroGradient;
     {% elif bc.btype == "symmetry" %}
         type            symmetry;
@@ -204,14 +223,14 @@ boundaryField
 {% for name, bc in boundaries.items() %}
     {{ name }}
     {
-    {% if bc.btype == "velocityInlet" %}
+    {% if bc.btype == "velocityInlet" or bc.btype == "isothermalWall" %}
         type            fixedValue;
         value           uniform {{ bc.temperature }};
-    {% elif bc.btype == "pressureOutlet" %}
+    {% elif bc.btype == "pressureOutlet" or bc.btype == "atmosphereOutlet" %}
         type            inletOutlet;
         inletValue      uniform {{ t_internal }};
         value           uniform {{ bc.temperature }};
-    {% elif bc.btype == "noSlipWall" or bc.btype == "slipWall" %}
+    {% elif bc.btype == "noSlipWall" or bc.btype == "adiabaticWall" or bc.btype == "movingWall" or bc.btype == "slipWall" or bc.btype == "waveTransmissive" %}
         type            zeroGradient;
     {% elif bc.btype == "empty" %}
         type            empty;
@@ -639,6 +658,164 @@ relaxationFactors
 BLOCK_MESH_DICT_TEMPLATE = HEADER_TEMPLATE + """
 scale   1;
 
+{% if domain_type == "backward_facing_step" %}
+vertices
+(
+    (0 {{ step_height }} 0)
+    ({{ step_x }} {{ step_height }} 0)
+    ({{ step_x }} {{ height }} 0)
+    (0 {{ height }} 0)
+    ({{ step_x }} 0 0)
+    ({{ length }} 0 0)
+    ({{ length }} {{ step_height }} 0)
+    ({{ length }} {{ height }} 0)
+    (0 {{ step_height }} {{ depth }})
+    ({{ step_x }} {{ step_height }} {{ depth }})
+    ({{ step_x }} {{ height }} {{ depth }})
+    (0 {{ height }} {{ depth }})
+    ({{ step_x }} 0 {{ depth }})
+    ({{ length }} 0 {{ depth }})
+    ({{ length }} {{ step_height }} {{ depth }})
+    ({{ length }} {{ height }} {{ depth }})
+);
+
+blocks
+(
+    hex (0 1 2 3 8 9 10 11) ({{ cells_x_upstream }} {{ cells_y_upper }} {{ cells_z }}) simpleGrading (1 {{ grading_y }} 1)
+    hex (1 6 7 2 9 14 15 10) ({{ cells_x_downstream }} {{ cells_y_upper }} {{ cells_z }}) simpleGrading ({{ grading_x }} {{ grading_y }} 1)
+    hex (4 5 6 1 12 13 14 9) ({{ cells_x_downstream }} {{ cells_y_step }} {{ cells_z }}) simpleGrading ({{ grading_x }} 1 1)
+);
+
+edges
+(
+);
+
+boundary
+(
+    inlet
+    {
+        type patch;
+        faces
+        (
+            (0 8 11 3)
+        );
+    }
+    outlet
+    {
+        type patch;
+        faces
+        (
+            (5 6 14 13)
+            (6 7 15 14)
+        );
+    }
+    topWall
+    {
+        type wall;
+        faces
+        (
+            (3 11 10 2)
+            (2 10 15 7)
+        );
+    }
+    bottomWall
+    {
+        type wall;
+        faces
+        (
+            (0 1 9 8)
+            (4 5 13 12)
+        );
+    }
+    stepWall
+    {
+        type wall;
+        faces
+        (
+            (4 12 9 1)
+        );
+    }
+    frontAndBack
+    {
+        type empty;
+        faces
+        (
+            (0 3 2 1)
+            (1 2 7 6)
+            (4 1 6 5)
+            (8 9 10 11)
+            (9 14 15 10)
+            (12 13 14 9)
+        );
+    }
+);
+{% elif domain_type in ("square_cavity", "buoyant_cavity", "dam_break_cavity") %}
+vertices
+(
+    (0 0 0)
+    ({{ length }} 0 0)
+    ({{ length }} {{ height }} 0)
+    (0 {{ height }} 0)
+    (0 0 {{ depth }})
+    ({{ length }} 0 {{ depth }})
+    ({{ length }} {{ height }} {{ depth }})
+    (0 {{ height }} {{ depth }})
+);
+
+blocks
+(
+    hex (0 1 2 3 4 5 6 7) ({{ cells_x }} {{ cells_y }} {{ cells_z }}) simpleGrading ({{ grading_x }} {{ grading_y }} {{ grading_z }})
+);
+
+edges
+(
+);
+
+boundary
+(
+    leftWall
+    {
+        type wall;
+        faces
+        (
+            (0 4 7 3)
+        );
+    }
+    rightWall
+    {
+        type wall;
+        faces
+        (
+            (1 2 6 5)
+        );
+    }
+    bottomWall
+    {
+        type wall;
+        faces
+        (
+            (0 1 5 4)
+        );
+    }
+    topWall
+    {
+        type {% if domain_type == "dam_break_cavity" %}patch{% else %}wall{% endif %};
+        faces
+        (
+            (3 7 6 2)
+        );
+    }
+    frontAndBack
+    {
+        type empty;
+        faces
+        (
+            (0 3 2 1)
+            (4 5 6 7)
+        );
+    }
+);
+{% else %}
 vertices
 (
     (0 0 0)
@@ -704,6 +881,7 @@ boundary
         );
     }
 );
+{% endif %}
 
 // ************************************************************************* //
 """
@@ -815,12 +993,19 @@ class CaseGenerator:
                 "tol_omega": self.model.solver_settings.convergence_tolerance_omega
             }),
             ("system/blockMeshDict", "dictionary", "system", "blockMeshDict", {
+                "domain_type": self.model.geometry.domain_type,
                 "length": self.model.geometry.length,
                 "height": self.model.geometry.height,
                 "depth": self.model.geometry.depth,
+                "step_x": self.model.geometry.step_x,
+                "step_height": self.model.geometry.step_height,
                 "cells_x": self.model.geometry.mesh_cells_x,
                 "cells_y": self.model.geometry.mesh_cells_y,
                 "cells_z": self.model.geometry.mesh_cells_z,
+                "cells_x_upstream": max(10, int(self.model.geometry.mesh_cells_x * 0.25)),
+                "cells_x_downstream": max(20, int(self.model.geometry.mesh_cells_x * 0.75)),
+                "cells_y_step": max(10, int(self.model.geometry.mesh_cells_y * 0.35)),
+                "cells_y_upper": max(15, int(self.model.geometry.mesh_cells_y * 0.65)),
                 "grading_x": self.model.geometry.grading_x,
                 "grading_y": self.model.geometry.grading_y,
                 "grading_z": self.model.geometry.grading_z,

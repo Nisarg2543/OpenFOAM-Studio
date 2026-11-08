@@ -31,31 +31,64 @@ class MeshBuilder:
         ox = config.obstacle_x
         oy = config.obstacle_y
 
-        # Build box
-        box = pv.Box(bounds=(0, L, 0, H, 0, W))
-
         # Build individual patches for clean visual selection
-        inlet = pv.Plane(center=(0, H / 2, W / 2), direction=(-1, 0, 0), i_size=W, j_size=H)
-        outlet = pv.Plane(center=(L, H / 2, W / 2), direction=(1, 0, 0), i_size=W, j_size=H)
+        left_or_inlet = pv.Plane(center=(0, H / 2, W / 2), direction=(-1, 0, 0), i_size=W, j_size=H)
+        right_or_outlet = pv.Plane(center=(L, H / 2, W / 2), direction=(1, 0, 0), i_size=W, j_size=H)
         bottom = pv.Plane(center=(L / 2, 0, W / 2), direction=(0, -1, 0), i_size=L, j_size=W)
         top = pv.Plane(center=(L / 2, H, W / 2), direction=(0, 1, 0), i_size=L, j_size=W)
         front = pv.Plane(center=(L / 2, H / 2, W), direction=(0, 0, 1), i_size=L, j_size=H)
         back = pv.Plane(center=(L / 2, H / 2, 0), direction=(0, 0, -1), i_size=L, j_size=H)
-        
-        # Obstacle (cylinder)
-        cylinder = pv.Cylinder(center=(ox, oy, W / 2), direction=(0, 0, 1), radius=r, height=W, resolution=32)
-
-        # Combine front and back into frontAndBack
         front_and_back = front.merge(back)
 
-        patch_meshes = {
-            "inlet": inlet,
-            "outlet": outlet,
-            "bottomWall": bottom,
-            "topWall": top,
-            "obstacle": cylinder,
-            "frontAndBack": front_and_back
-        }
+        if config.domain_type in ("square_cavity", "buoyant_cavity", "dam_break_cavity"):
+            patch_meshes = {
+                "leftWall": left_or_inlet,
+                "rightWall": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "frontAndBack": front_and_back,
+            }
+        elif config.domain_type == "backward_facing_step":
+            sh = min(config.step_height, H * 0.8)
+            sx = min(config.step_x, L * 0.8)
+            inlet_upper = pv.Plane(
+                center=(0, sh + (H - sh) / 2, W / 2),
+                direction=(-1, 0, 0),
+                i_size=W,
+                j_size=(H - sh),
+            )
+            step_wall = pv.Plane(
+                center=(sx, sh / 2, W / 2),
+                direction=(1, 0, 0),
+                i_size=W,
+                j_size=sh,
+            )
+            patch_meshes = {
+                "inlet": inlet_upper,
+                "outlet": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "stepWall": step_wall,
+                "frontAndBack": front_and_back,
+            }
+        elif config.domain_type == "poiseuille_channel" or r <= 0.0:
+            patch_meshes = {
+                "inlet": left_or_inlet,
+                "outlet": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "frontAndBack": front_and_back,
+            }
+        else:
+            cylinder = pv.Cylinder(center=(ox, oy, W / 2), direction=(0, 0, 1), radius=r, height=W, resolution=32)
+            patch_meshes = {
+                "inlet": left_or_inlet,
+                "outlet": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "obstacle": cylinder,
+                "frontAndBack": front_and_back,
+            }
 
         # Tag patches with an integer ID for fast cell/point picking
         domain_parts = []

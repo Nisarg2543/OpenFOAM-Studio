@@ -28,7 +28,12 @@ class BoundaryType(str, Enum):
     VELOCITY_INLET = "velocityInlet"
     PRESSURE_OUTLET = "pressureOutlet"
     NO_SLIP_WALL = "noSlipWall"
+    MOVING_WALL = "movingWall"             # Tangential moving wall (e.g. lid-driven cavity)
+    ISOTHERMAL_WALL = "isothermalWall"     # Fixed-temperature no-slip wall (thermal CFD)
+    ADIABATIC_WALL = "adiabaticWall"       # Zero-heat-flux no-slip wall
     SLIP_WALL = "slipWall"
+    ATMOSPHERE_OUTLET = "atmosphereOutlet" # Free-surface VOF open top boundary
+    WAVE_TRANSMISSIVE = "waveTransmissive" # Non-reflecting compressible supersonic/transonic outlet
     SYMMETRY = "symmetry"
     EMPTY_2D = "empty"                     # For 2D simulations in OpenFOAM
 
@@ -147,6 +152,8 @@ class GeometryConfig:
     obstacle_x: float = 0.5
     obstacle_y: float = 0.25
     obstacle_radius: float = 0.05
+    step_x: float = 0.4
+    step_height: float = 0.1
     mesh_cells_x: int = 80
     mesh_cells_y: int = 30
     mesh_cells_z: int = 1

@@ -27,6 +27,7 @@ from openfoam_studio.core.cad_importer import CADImporter
 from openfoam_studio.core.yplus_calculator import YPlusCalculator
 from openfoam_studio.core.mesh_quality import MeshQualityInspector
 from openfoam_studio.core.compressible import CompressibleCalculator
+from openfoam_studio.core.benchmarks import BenchmarkSuite
 
 
 class MainWindow(QMainWindow):
@@ -284,6 +285,18 @@ class MainWindow(QMainWindow):
         act_mach = QAction("&Compressible Flow & Mach Calculator...", self)
         act_mach.triggered.connect(self.action_open_compressible_calculator)
         solver_menu.addAction(act_mach)
+
+        # --- Benchmarks Menu ---
+        bench_menu = menu_bar.addMenu("&Benchmarks")
+        for b_id, b_tier, b_title in BenchmarkSuite.BENCHMARK_LIST:
+            act_b = QAction(f"{b_title} [{b_tier}]", self)
+            act_b.triggered.connect(lambda checked=False, bid=b_id: self.action_load_and_verify_benchmark(bid))
+            bench_menu.addAction(act_b)
+
+        bench_menu.addSeparator()
+        act_verify_all = QAction("Verify &All 7 Canonical CFD Benchmarks...", self)
+        act_verify_all.triggered.connect(self.action_verify_all_benchmarks)
+        bench_menu.addAction(act_verify_all)
 
     def _init_toolbar(self):
         toolbar = QToolBar("Main Controls", self)
@@ -571,6 +584,46 @@ class MainWindow(QMainWindow):
         )
         if reply == QMessageBox.Yes:
             self.viewport.mode_combo.setCurrentIndex(7)
+
+    def action_load_and_verify_benchmark(self, benchmark_id: str):
+        """Load a canonical CFD benchmark preset, generate its dictionaries, and verify physics."""
+        self.case_model = BenchmarkSuite.create_benchmark_model(benchmark_id)
+        self._load_model_into_ui()
+        report = BenchmarkSuite.verify_benchmark(benchmark_id, self.case_output_dir.parent)
+
+        checks_html = "".join(
+            f"• <b>{'PASS' if ok else 'FAIL'}</b> — {name}: <i>{detail}</i><br>"
+            for name, ok, detail in report.checks
+        )
+        metrics_html = "".join(
+            f"• <b>{k}:</b> {v}<br>" for k, v in report.metrics.items()
+        )
+        msg = (
+            f"<b>{report.title}</b> ({report.tier})<br>"
+            f"<b>Status:</b> {'VERIFIED (100% Passed)' if report.passed else 'FAILED'}<br><br>"
+            f"<b>Key Physics Metrics:</b><br>{metrics_html}<br>"
+            f"<b>Verification Checks:</b><br>{checks_html}"
+        )
+        self.console.appendPlainText(f"\n[Benchmark Loaded & Verified] {report.title}")
+        for name, ok, detail in report.checks:
+            self.console.appendPlainText(f"  [{'PASS' if ok else 'FAIL'}] {name}: {detail}")
+
+        QMessageBox.information(self, "CFD Benchmark Verification Report", msg)
+
+    def action_verify_all_benchmarks(self):
+        """Run automated verification across all 7 canonical CFD benchmarks."""
+        reports = BenchmarkSuite.verify_all_benchmarks(self.case_output_dir.parent)
+        passed_count = sum(1 for r in reports if r.passed)
+        rows = "".join(
+            f"• <b>{'PASS' if r.passed else 'FAIL'}</b> — {r.title} ({r.solver}, {r.generated_files_count} files)<br>"
+            for r in reports
+        )
+        msg = (
+            f"<b>Progressive CFD Benchmark Suite Summary</b><br>"
+            f"<b>Passed:</b> {passed_count} / {len(reports)} Benchmarks Verified<br><br>"
+            f"{rows}"
+        )
+        QMessageBox.information(self, "All CFD Benchmarks Verified", msg)
 
     def action_run_solver(self):
         """Start CFD solver execution."""

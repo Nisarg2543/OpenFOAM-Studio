@@ -21,6 +21,7 @@ from openfoam_studio.core.parallel import ParallelManager
 from openfoam_studio.core.blockmesh_studio import BlockMeshStudio, BlockMeshGrading
 from openfoam_studio.core.probes import ProbeExtractor
 from openfoam_studio.core.compressible import CompressibleCalculator
+from openfoam_studio.core.benchmarks import BenchmarkSuite
 
 
 class TestOpenFOAMStudioCore(unittest.TestCase):
@@ -321,6 +322,16 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
             self.assertIn("searchableBox", snappy_text)
             self.assertIn("wakeBox", snappy_text)
             self.assertIn("(1E15 3)", snappy_text)
+
+    def test_all_seven_canonical_cfd_benchmarks(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            reports = BenchmarkSuite.verify_all_benchmarks(Path(tmp_dir))
+            self.assertEqual(len(reports), 7)
+            for rep in reports:
+                self.assertTrue(
+                    rep.passed,
+                    msg=f"Benchmark {rep.benchmark_id} failed: {rep.checks}"
+                )
 
 
 if __name__ == "__main__":

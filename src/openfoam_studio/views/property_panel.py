@@ -102,7 +102,7 @@ class PropertyPanel(QWidget):
         form.addRow("Type:", type_combo)
 
         # Velocity controls with Unit Converter dropdown
-        if bc.btype in [BoundaryType.VELOCITY_INLET, BoundaryType.PRESSURE_OUTLET]:
+        if bc.btype in [BoundaryType.VELOCITY_INLET, BoundaryType.PRESSURE_OUTLET, BoundaryType.MOVING_WALL]:
             for axis_idx, axis_name in enumerate(["Ux", "Uy"]):
                 row = QHBoxLayout()
                 spin = QDoubleSpinBox()
