@@ -11,7 +11,8 @@ from typing import Dict, Any, Optional
 
 from openfoam_studio.models.case_model import (
     CaseModel, BoundaryCondition, BoundaryType, FluidProperties,
-    TurbulenceModelType, SolverSettings, SolverType, GeometryConfig
+    TurbulenceModelType, SolverSettings, SolverType, GeometryConfig,
+    RefinementBox, ThermophysicalProperties
 )
 
 
@@ -44,12 +45,33 @@ class ProjectManager:
                 "mesh_cells_x": model.geometry.mesh_cells_x,
                 "mesh_cells_y": model.geometry.mesh_cells_y,
                 "mesh_cells_z": model.geometry.mesh_cells_z,
+                "grading_x": model.geometry.grading_x,
+                "grading_y": model.geometry.grading_y,
+                "grading_z": model.geometry.grading_z,
                 "cad_file_path": model.geometry.cad_file_path,
+                "refinement_box": {
+                    "enabled": model.geometry.refinement_box.enabled,
+                    "name": model.geometry.refinement_box.name,
+                    "min_pt": list(model.geometry.refinement_box.min_pt),
+                    "max_pt": list(model.geometry.refinement_box.max_pt),
+                    "refinement_level": model.geometry.refinement_box.refinement_level,
+                },
             },
             "fluid": {
                 "name": model.fluid.name,
                 "kinematic_viscosity": model.fluid.kinematic_viscosity,
                 "density": model.fluid.density,
+                "prandtl_number": model.fluid.prandtl_number,
+                "thermal_expansion_beta": model.fluid.thermal_expansion_beta,
+                "reference_temperature": model.fluid.reference_temperature,
+            },
+            "thermophysical": {
+                "mol_weight": model.thermophysical.mol_weight,
+                "cp": model.thermophysical.cp,
+                "hf": model.thermophysical.hf,
+                "sutherland_as": model.thermophysical.sutherland_as,
+                "sutherland_ts": model.thermophysical.sutherland_ts,
+                "prandtl": model.thermophysical.prandtl,
             },
             "turbulence_model": model.turbulence_model.value,
             "solver_settings": {
@@ -90,6 +112,17 @@ class ProjectManager:
         raw = json.loads(filepath.read_text(encoding="utf-8"))
 
         geom_data = raw.get("geometry", {})
+        ref_data = geom_data.get("refinement_box", {})
+        min_pt = ref_data.get("min_pt", [0.4, 0.1, 0.0])
+        max_pt = ref_data.get("max_pt", [1.5, 0.4, 0.1])
+        refinement_box = RefinementBox(
+            enabled=ref_data.get("enabled", True),
+            name=ref_data.get("name", "wakeRefinementBox"),
+            min_pt=(float(min_pt[0]), float(min_pt[1]), float(min_pt[2])),
+            max_pt=(float(max_pt[0]), float(max_pt[1]), float(max_pt[2])),
+            refinement_level=int(ref_data.get("refinement_level", 2)),
+        )
+
         geometry = GeometryConfig(
             domain_type=geom_data.get("domain_type", "channel_with_obstacle"),
             length=geom_data.get("length", 2.0),
@@ -101,7 +134,11 @@ class ProjectManager:
             mesh_cells_x=geom_data.get("mesh_cells_x", 80),
             mesh_cells_y=geom_data.get("mesh_cells_y", 30),
             mesh_cells_z=geom_data.get("mesh_cells_z", 1),
+            grading_x=geom_data.get("grading_x", 1.0),
+            grading_y=geom_data.get("grading_y", 1.0),
+            grading_z=geom_data.get("grading_z", 1.0),
             cad_file_path=geom_data.get("cad_file_path"),
+            refinement_box=refinement_box,
         )
 
         fluid_data = raw.get("fluid", {})
@@ -109,6 +146,19 @@ class ProjectManager:
             name=fluid_data.get("name", "Air"),
             kinematic_viscosity=fluid_data.get("kinematic_viscosity", 1.5e-5),
             density=fluid_data.get("density", 1.225),
+            prandtl_number=fluid_data.get("prandtl_number", 0.71),
+            thermal_expansion_beta=fluid_data.get("thermal_expansion_beta", 3.3e-3),
+            reference_temperature=fluid_data.get("reference_temperature", 300.0),
+        )
+
+        thermo_data = raw.get("thermophysical", {})
+        thermophysical = ThermophysicalProperties(
+            mol_weight=thermo_data.get("mol_weight", 28.96),
+            cp=thermo_data.get("cp", 1004.5),
+            hf=thermo_data.get("hf", 0.0),
+            sutherland_as=thermo_data.get("sutherland_as", 1.458e-6),
+            sutherland_ts=thermo_data.get("sutherland_ts", 110.4),
+            prandtl=thermo_data.get("prandtl", 0.71),
         )
 
         solver_data = raw.get("solver_settings", {})
@@ -142,6 +192,7 @@ class ProjectManager:
             description=raw.get("description", ""),
             geometry=geometry,
             fluid=fluid,
+            thermophysical=thermophysical,
             turbulence_model=TurbulenceModelType(raw.get("turbulence_model", "kOmegaSST")),
             solver_settings=solver_settings,
             boundaries=boundaries,

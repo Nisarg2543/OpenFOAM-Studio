@@ -14,6 +14,7 @@ from openfoam_studio.views.property_panel import PropertyPanel
 from openfoam_studio.views.residual_plot import ResidualPlotWidget
 from openfoam_studio.views.force_plot import ForcePlotWidget
 from openfoam_studio.views.probe_plot import ProbePlotWidget
+from openfoam_studio.views.snappy_refinement_dialog import SnappyRefinementDialog
 from openfoam_studio.core.log_parser import ResidualPoint, ForcePoint
 
 
@@ -64,6 +65,14 @@ class TestGUIWidgets(unittest.TestCase):
         pplot.probe_type_combo.setCurrentIndex(1)
         pplot.update_plot()
         self.assertGreater(len(pplot.curve_cfd.xData), 0)
+
+        # SnappyHexMesh Wake Refinement Box Dialog
+        s_dlg = SnappyRefinementDialog(model)
+        s_dlg.spin_level.setValue(3)
+        s_dlg.spin_xmax.setValue(1.75)
+        s_dlg._on_accept()
+        self.assertEqual(model.geometry.refinement_box.refinement_level, 3)
+        self.assertAlmostEqual(model.geometry.refinement_box.max_pt[0], 1.75)
 
 
 if __name__ == "__main__":

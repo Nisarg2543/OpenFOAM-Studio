@@ -47,7 +47,8 @@ class Viewport3D(QWidget):
             "Results: Pressure (p) Slice",
             "Results: Streamlines",
             "Mesh Quality: Aspect Ratio Heatmap",
-            "Mesh Quality: Cell Volume Distribution"
+            "Mesh Quality: Cell Volume Distribution",
+            "Results: Mach Number (M) Slice"
         ])
         self.mode_combo.currentIndexChanged.connect(self._on_display_mode_changed)
         toolbar.addWidget(self.mode_combo)
@@ -99,6 +100,23 @@ class Viewport3D(QWidget):
                 pickable=True
             )
             self.patch_actors[name] = actor
+
+        # Render 3D snappyHexMesh wake refinement box if enabled
+        rbox = model.geometry.refinement_box
+        if rbox.enabled:
+            ref_mesh = pv.Box(bounds=(
+                rbox.min_pt[0], rbox.max_pt[0],
+                rbox.min_pt[1], rbox.max_pt[1],
+                rbox.min_pt[2], rbox.max_pt[2]
+            ))
+            self.plotter.add_mesh(
+                ref_mesh,
+                color="#00E676",
+                style="wireframe",
+                line_width=2.0,
+                opacity=0.65,
+                name="wake_refinement_box"
+            )
 
         self.plotter.reset_camera()
         self.plotter.render()
@@ -157,6 +175,9 @@ class Viewport3D(QWidget):
         elif index == 6:  # Mesh Quality: Cell Volume
             self._display_mesh_quality(metric="CellVolume")
 
+        elif index == 7:  # Compressible Mach Number Slice
+            self._display_synthetic_cfd_results(field="Mach")
+
         self.plotter.reset_camera()
         self.plotter.render()
 
@@ -212,6 +233,19 @@ class Viewport3D(QWidget):
                 cmap="turbo",
                 show_scalar_bar=True,
                 scalar_bar_args={"title": "Velocity Magnitude (m/s)"}
+            )
+        elif field == "Mach":
+            # Speed of sound a = sqrt(gamma * R * T) ~ 347.2 m/s at 300 K
+            t_ref = max(self.current_model.fluid.reference_temperature, 200.0)
+            a_sound = np.sqrt(1.4 * 287.058 * t_ref)
+            mach_field = u_mag / a_sound
+            grid["Mach Number [-]"] = mach_field.flatten()
+            self.plotter.add_mesh(
+                grid,
+                scalars="Mach Number [-]",
+                cmap="plasma",
+                show_scalar_bar=True,
+                scalar_bar_args={"title": "Local Mach Number (-)"}
             )
         else:
             grid["Pressure [Pa]"] = p_field.flatten()

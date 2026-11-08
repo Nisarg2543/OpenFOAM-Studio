@@ -20,6 +20,7 @@ from openfoam_studio.core.mesh_quality import MeshQualityInspector
 from openfoam_studio.core.parallel import ParallelManager
 from openfoam_studio.core.blockmesh_studio import BlockMeshStudio, BlockMeshGrading
 from openfoam_studio.core.probes import ProbeExtractor
+from openfoam_studio.core.compressible import CompressibleCalculator
 
 
 class TestOpenFOAMStudioCore(unittest.TestCase):
@@ -279,6 +280,47 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
         # Centerline pressure drop
         p_res = ProbeExtractor.extract_centerline_pressure_drop(length=2.0, height=0.5, depth=0.1)
         self.assertGreater(p_res.values[0], p_res.values[-1])
+
+    def test_compressible_calculator_and_rhosimplefoam(self):
+        # Subsonic air at 100 m/s, 293.15 K
+        subsonic = CompressibleCalculator.evaluate_flow_state(
+            velocity=100.0, static_temperature=293.15, static_pressure=101325.0
+        )
+        self.assertAlmostEqual(subsonic.speed_of_sound, 343.2, delta=1.0)
+        self.assertAlmostEqual(subsonic.mach_number, 100.0 / subsonic.speed_of_sound, places=4)
+        self.assertIn("Subsonic", subsonic.regime)
+        self.assertGreater(subsonic.total_temperature, 293.15)
+        self.assertGreater(subsonic.total_pressure, 101325.0)
+        self.assertGreater(subsonic.dynamic_viscosity, 1.5e-5)
+
+        # Supersonic air at 600 m/s
+        supersonic = CompressibleCalculator.evaluate_flow_state(
+            velocity=600.0, static_temperature=293.15, static_pressure=101325.0
+        )
+        self.assertGreater(supersonic.mach_number, 1.2)
+        self.assertIn("Supersonic", supersonic.regime)
+
+        # rhoSimpleFoam case generation
+        model = CaseModel()
+        model.solver_settings.solver = SolverType.RHO_SIMPLE_FOAM
+        model.geometry.refinement_box.enabled = True
+        model.geometry.refinement_box.name = "wakeBox"
+        model.geometry.refinement_box.min_pt = (0.45, 0.12, 0.0)
+        model.geometry.refinement_box.max_pt = (1.60, 0.38, 0.1)
+        model.geometry.refinement_box.refinement_level = 3
+
+        gen = CaseGenerator(model)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            files = gen.generate_case_files(Path(tmp_dir))
+            self.assertIn("constant/thermophysicalProperties", files)
+            self.assertIn("0/T", files)
+            thermo_text = Path(files["constant/thermophysicalProperties"]).read_text()
+            snappy_text = Path(files["system/snappyHexMeshDict"]).read_text()
+            self.assertIn("hePsiThermo", thermo_text)
+            self.assertIn("sutherland", thermo_text)
+            self.assertIn("searchableBox", snappy_text)
+            self.assertIn("wakeBox", snappy_text)
+            self.assertIn("(1E15 3)", snappy_text)
 
 
 if __name__ == "__main__":

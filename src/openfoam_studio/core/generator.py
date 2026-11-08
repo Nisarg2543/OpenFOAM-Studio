@@ -234,6 +234,40 @@ value           ( 0 -9.81 0 );
 // ************************************************************************* //
 """
 
+THERMOPHYSICAL_PROPERTIES_TEMPLATE = HEADER_TEMPLATE + """
+thermoType
+{
+    type            hePsiThermo;
+    mixture         pureMixture;
+    transport       sutherland;
+    thermo          hConst;
+    equationOfState perfectGas;
+    specie          specie;
+    energy          sensibleEnthalpy;
+}
+
+mixture
+{
+    specie
+    {
+        molWeight       {{ mol_weight }};
+    }
+    thermodynamics
+    {
+        Cp              {{ cp }};
+        Hf              {{ hf }};
+    }
+    transport
+    {
+        As              {{ sutherland_as }};
+        Ts              {{ sutherland_ts }};
+        Pr              {{ prandtl }};
+    }
+}
+
+// ************************************************************************* //
+"""
+
 SNAPPY_HEX_MESH_DICT_TEMPLATE = HEADER_TEMPLATE + """
 castellatedMesh true;
 snap            true;
@@ -246,6 +280,14 @@ geometry
     {
         type triSurfaceMesh;
         file "{{ cad_file }}";
+    }
+{% endif %}
+{% if ref_box_enabled %}
+    {{ ref_box_name }}
+    {
+        type searchableBox;
+        min ({{ ref_box_min[0] }} {{ ref_box_min[1] }} {{ ref_box_min[2] }});
+        max ({{ ref_box_max[0] }} {{ ref_box_max[1] }} {{ ref_box_max[2] }});
     }
 {% endif %}
 }
@@ -269,6 +311,13 @@ castellatedMeshControls
 
     refinementRegions
     {
+{% if ref_box_enabled %}
+        {{ ref_box_name }}
+        {
+            mode inside;
+            levels ((1E15 {{ ref_box_level }}));
+        }
+{% endif %}
     }
 
     locationInMesh ({{ loc_in_mesh[0] }} {{ loc_in_mesh[1] }} {{ loc_in_mesh[2] }});
@@ -676,6 +725,7 @@ class CaseGenerator:
                 "0/nut": NUT_TEMPLATE,
                 "constant/g": G_TEMPLATE,
                 "constant/transportProperties": TRANSPORT_PROPERTIES_TEMPLATE,
+                "constant/thermophysicalProperties": THERMOPHYSICAL_PROPERTIES_TEMPLATE,
                 "constant/turbulenceProperties": TURBULENCE_PROPERTIES_TEMPLATE,
                 "system/controlDict": CONTROL_DICT_TEMPLATE,
                 "system/fvSchemes": FV_SCHEMES_TEMPLATE,
@@ -722,6 +772,7 @@ class CaseGenerator:
         is_turbulent = self.model.turbulence_model != TurbulenceModelType.LAMINAR
         is_thermal = self.model.solver_settings.solver == SolverType.BUOYANT_SIMPLE_FOAM
         is_multiphase = self.model.solver_settings.solver == SolverType.INTER_FOAM
+        is_compressible = self.model.solver_settings.solver == SolverType.RHO_SIMPLE_FOAM
 
         files_to_render = [
             ("0/U", "volVectorField", "0", "U", {
@@ -783,6 +834,11 @@ class CaseGenerator:
                 "bl_num_layers": self.model.geometry.boundary_layers.num_layers,
                 "bl_expansion_ratio": self.model.geometry.boundary_layers.expansion_ratio,
                 "bl_final_thickness": self.model.geometry.boundary_layers.final_layer_thickness_ratio,
+                "ref_box_enabled": self.model.geometry.refinement_box.enabled,
+                "ref_box_name": self.model.geometry.refinement_box.name,
+                "ref_box_min": self.model.geometry.refinement_box.min_pt,
+                "ref_box_max": self.model.geometry.refinement_box.max_pt,
+                "ref_box_level": self.model.geometry.refinement_box.refinement_level,
             }),
             ("system/decomposeParDict", "dictionary", "system", "decomposeParDict", {
                 "num_processors": self.model.solver_settings.num_processors,
@@ -792,6 +848,22 @@ class CaseGenerator:
                 "n_z": 1
             })
         ]
+
+        if is_compressible:
+            files_to_render.extend([
+                ("0/T", "volScalarField", "0", "T", {
+                    "boundaries": bc_view,
+                    "t_internal": self.model.fluid.reference_temperature
+                }),
+                ("constant/thermophysicalProperties", "dictionary", "constant", "thermophysicalProperties", {
+                    "mol_weight": self.model.thermophysical.mol_weight,
+                    "cp": self.model.thermophysical.cp,
+                    "hf": self.model.thermophysical.hf,
+                    "sutherland_as": self.model.thermophysical.sutherland_as,
+                    "sutherland_ts": self.model.thermophysical.sutherland_ts,
+                    "prandtl": self.model.thermophysical.prandtl,
+                }),
+            ])
 
         if is_multiphase:
             files_to_render.extend([

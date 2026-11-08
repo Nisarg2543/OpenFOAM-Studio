@@ -17,6 +17,7 @@ from openfoam_studio.views.residual_plot import ResidualPlotWidget
 from openfoam_studio.views.force_plot import ForcePlotWidget
 from openfoam_studio.views.probe_plot import ProbePlotWidget
 from openfoam_studio.views.blockmesh_dialog import BlockMeshStudioDialog
+from openfoam_studio.views.snappy_refinement_dialog import SnappyRefinementDialog
 from openfoam_studio.core.generator import CaseGenerator
 from openfoam_studio.core.mesh_builder import MeshBuilder
 from openfoam_studio.core.runner import OpenFOAMRunner
@@ -25,6 +26,7 @@ from openfoam_studio.core.commands import CommandStack
 from openfoam_studio.core.cad_importer import CADImporter
 from openfoam_studio.core.yplus_calculator import YPlusCalculator
 from openfoam_studio.core.mesh_quality import MeshQualityInspector
+from openfoam_studio.core.compressible import CompressibleCalculator
 
 
 class MainWindow(QMainWindow):
@@ -245,6 +247,10 @@ class MainWindow(QMainWindow):
         act_blockmesh.triggered.connect(self.action_open_blockmesh_studio)
         mesh_menu.addAction(act_blockmesh)
 
+        act_snappy_ref = QAction("3D &Wake Refinement Box (snappyHexMesh)...", self)
+        act_snappy_ref.triggered.connect(self.action_open_snappy_refinement)
+        mesh_menu.addAction(act_snappy_ref)
+
         act_build_mesh = QAction("Build &Gmsh Tetrahedral Mesh", self)
         act_build_mesh.triggered.connect(self.action_build_mesh)
         mesh_menu.addAction(act_build_mesh)
@@ -272,6 +278,12 @@ class MainWindow(QMainWindow):
         act_stop.setShortcut("Shift+F5")
         act_stop.triggered.connect(self.action_stop_solver)
         solver_menu.addAction(act_stop)
+
+        solver_menu.addSeparator()
+
+        act_mach = QAction("&Compressible Flow & Mach Calculator...", self)
+        act_mach.triggered.connect(self.action_open_compressible_calculator)
+        solver_menu.addAction(act_mach)
 
     def _init_toolbar(self):
         toolbar = QToolBar("Main Controls", self)
@@ -513,6 +525,52 @@ class MainWindow(QMainWindow):
         )
         if reply == QMessageBox.Yes:
             self.viewport.mode_combo.setCurrentIndex(5)
+
+    def action_open_snappy_refinement(self):
+        """Open the interactive 3D Wake Refinement Box Editor for snappyHexMesh."""
+        dlg = SnappyRefinementDialog(self.case_model, self)
+        dlg.refinement_applied.connect(self._on_model_modified)
+        dlg.exec()
+
+    def action_open_compressible_calculator(self):
+        """Evaluate high-speed compressible aerodynamics state (Mach number, stagnation T0/p0, Sutherland viscosity)."""
+        inlet_bc = self.case_model.boundaries.get("inlet")
+        u_mag = 1.0
+        if inlet_bc:
+            vx, vy, vz = inlet_bc.velocity
+            u_mag = max(1e-3, (vx**2 + vy**2 + vz**2) ** 0.5)
+
+        t_static = self.case_model.fluid.reference_temperature
+        p_static = 101325.0
+
+        state = CompressibleCalculator.evaluate_flow_state(
+            velocity=u_mag,
+            static_temperature=t_static,
+            static_pressure=p_static,
+        )
+
+        msg = (
+            f"<b>High-Speed Compressible Flow Diagnostics (rhoSimpleFoam)</b><br><br>"
+            f"• <b>Freestream Velocity (U):</b> {state.velocity:.2f} m/s<br>"
+            f"• <b>Static Temperature (T):</b> {state.static_temperature:.2f} K<br>"
+            f"• <b>Static Pressure (p):</b> {state.static_pressure:.1f} Pa<br>"
+            f"• <b>Speed of Sound (a):</b> {state.speed_of_sound:.2f} m/s<br>"
+            f"• <b>Mach Number (M):</b> <b>{state.mach_number:.4f}</b> ({state.regime})<br><br>"
+            f"<b>Isentropic Stagnation & Thermophysical State:</b><br>"
+            f"• <b>Stagnation Temperature (T0):</b> {state.total_temperature:.2f} K<br>"
+            f"• <b>Stagnation Pressure (p0):</b> {state.total_pressure:.1f} Pa<br>"
+            f"• <b>Compressible Density (ρ):</b> {state.density:.4f} kg/m³<br>"
+            f"• <b>Sutherland Dynamic Viscosity (μ):</b> {state.dynamic_viscosity:.3e} Pa·s<br><br>"
+            f"Would you like to switch the 3D Viewport to the <b>Mach Number (M) Field Slice</b>?"
+        )
+        reply = QMessageBox.question(
+            self,
+            "Compressible Aerodynamics & Mach Calculator",
+            msg,
+            QMessageBox.Yes | QMessageBox.No
+        )
+        if reply == QMessageBox.Yes:
+            self.viewport.mode_combo.setCurrentIndex(7)
 
     def action_run_solver(self):
         """Start CFD solver execution."""

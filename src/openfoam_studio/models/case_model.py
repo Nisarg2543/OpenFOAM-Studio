@@ -101,6 +101,27 @@ class BoundaryLayerSettings:
 
 
 @dataclass
+class RefinementBox:
+    """3D bounding box region for local mesh refinement in snappyHexMesh."""
+    enabled: bool = True
+    name: str = "wakeRefinementBox"
+    min_pt: Tuple[float, float, float] = (0.4, 0.1, 0.0)
+    max_pt: Tuple[float, float, float] = (1.5, 0.4, 0.1)
+    refinement_level: int = 2           # Refinement level (splits cells by 2^level)
+
+
+@dataclass
+class ThermophysicalProperties:
+    """Compressible gas thermodynamics and Sutherland transport model."""
+    mol_weight: float = 28.96           # kg/kmol (Air)
+    cp: float = 1004.5                  # Specific heat at constant pressure [J/(kg·K)]
+    hf: float = 0.0                     # Heat of formation [J/kg]
+    sutherland_as: float = 1.458e-6     # Sutherland coefficient As [kg/(m·s·K^0.5)]
+    sutherland_ts: float = 110.4        # Sutherland temperature Ts [K]
+    prandtl: float = 0.71               # Prandtl number [-]
+
+
+@dataclass
 class SolverSettings:
     """Numerical solver and time control settings."""
     solver: SolverType = SolverType.SIMPLE_FOAM
@@ -133,6 +154,7 @@ class GeometryConfig:
     grading_y: float = 1.0
     grading_z: float = 1.0
     boundary_layers: BoundaryLayerSettings = field(default_factory=BoundaryLayerSettings)
+    refinement_box: RefinementBox = field(default_factory=RefinementBox)
     cad_file_path: Optional[str] = None
 
 
@@ -156,6 +178,7 @@ class CaseModel:
     description: str = "Incompressible flow analysis"
     geometry: GeometryConfig = field(default_factory=GeometryConfig)
     fluid: FluidProperties = field(default_factory=FluidProperties)
+    thermophysical: ThermophysicalProperties = field(default_factory=ThermophysicalProperties)
     multiphase: MultiphaseSettings = field(default_factory=MultiphaseSettings)
     turbulence_model: TurbulenceModelType = TurbulenceModelType.K_OMEGA_SST
     solver_settings: SolverSettings = field(default_factory=SolverSettings)
