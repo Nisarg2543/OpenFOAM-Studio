@@ -12,3 +12,10 @@ wheels/
 # Case outputs
 case_output/
 .pytest_cache/
+
+# Local IDE & workspace settings
+.agents/
+.gemini/
+.vscode/
+.idea/
+.DS_Store
