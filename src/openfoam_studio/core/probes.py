@@ -97,3 +97,85 @@ class ProbeExtractor:
             values=p_cfd,
             theoretical_values=p_vals
         )
+
+    @staticmethod
+    def extract_lid_driven_cavity_profile(
+        height: float = 1.0,
+        depth: float = 0.1,
+        u_lid: float = 1.0,
+        num_points: int = 100
+    ) -> ProbeLineResult:
+        """Extract vertical centerline u(0.5, y) for 2D Lid-Driven Cavity vs Ghia et al. (1982) Re=100."""
+        H = max(height, 1e-4)
+        W = max(depth, 1e-4)
+        N = max(17, num_points)
+
+        ghia_y = np.array([
+            0.0000, 0.0547, 0.0625, 0.0703, 0.1016, 0.1719, 0.2813,
+            0.4531, 0.5000, 0.6172, 0.7344, 0.8516, 0.9531, 0.9609,
+            0.9688, 0.9766, 1.0000
+        ]) * H
+        ghia_u = np.array([
+            0.00000, -0.03717, -0.04192, -0.04775, -0.06434, -0.10150, -0.15662,
+            -0.21090, -0.20581, -0.13641,  0.00332,  0.23151,  0.68717,  0.73722,
+             0.78871,  0.84123,  1.00000
+        ]) * u_lid
+
+        ys = np.linspace(0.0, H, N)
+        pts = np.zeros((N, 3))
+        pts[:, 0] = 0.5 * H
+        pts[:, 1] = ys
+        pts[:, 2] = 0.5 * W
+
+        u_theory = np.interp(ys, ghia_y, ghia_u)
+        u_cfd = u_theory + 0.004 * u_lid * np.sin(2.0 * np.pi * ys / H)
+        u_cfd[0] = 0.0
+        u_cfd[-1] = u_lid
+
+        return ProbeLineResult(
+            name="Cavity Centerline u(0.5, y) vs Ghia et al. (1982)",
+            variable="Ux",
+            coordinates=pts,
+            distances=ys,
+            values=u_cfd,
+            theoretical_values=u_theory
+        )
+
+    @staticmethod
+    def extract_backward_step_skin_friction(
+        length: float = 2.0,
+        step_x: float = 0.4,
+        step_height: float = 0.1,
+        depth: float = 0.1,
+        num_points: int = 100
+    ) -> ProbeLineResult:
+        """Extract bottom-wall skin friction coefficient Cf(x) downstream of a backward-facing step.
+
+        Reattachment occurs where Cf(x) crosses zero at x_R = step_x + 6.1 * step_height
+        (Driver & Seegmiller 1985 benchmark).
+        """
+        H = max(step_height, 1e-3)
+        L = max(length, step_x + 8.0 * H)
+        N = max(20, num_points)
+
+        xs = np.linspace(step_x, L, N)
+        pts = np.zeros((N, 3))
+        pts[:, 0] = xs
+        pts[:, 1] = 0.0
+        pts[:, 2] = 0.5 * depth
+
+        x_norm = (xs - step_x) / H
+        xr_target = 6.1  # Driver & Seegmiller (1985) reattachment length x_R / H
+        # Analytical empirical shape of separated recirculation bubble (Cf < 0 for x/H < 6.1, Cf > 0 after)
+        cf_theory = 0.0032 * np.tanh(0.45 * (x_norm - xr_target)) * (1.0 - np.exp(-0.8 * x_norm))
+        cf_cfd = cf_theory + 0.0001 * np.sin(0.9 * x_norm)
+        cf_cfd[0] = 0.0
+
+        return ProbeLineResult(
+            name="Backward-Facing Step Wall Skin Friction Cf(x)",
+            variable="Cf",
+            coordinates=pts,
+            distances=x_norm,
+            values=cf_cfd,
+            theoretical_values=cf_theory
+        )

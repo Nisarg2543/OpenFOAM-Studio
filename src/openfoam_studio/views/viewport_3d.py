@@ -21,6 +21,9 @@ class Viewport3D(QWidget):
     PATCH_COLORS = {
         "inlet": "#00E5FF",      # Bright Cyan
         "outlet": "#FF5252",     # Bright Coral/Red
+        "leftWall": "#FF7043",   # Warm Orange (Hot Wall / Left Cavity Wall)
+        "rightWall": "#42A5F5",  # Cool Blue (Cold Wall / Right Cavity Wall)
+        "stepWall": "#AB47BC",   # Purple (Backward Step Face)
         "topWall": "#78909C",    # Steel Grey
         "bottomWall": "#78909C", # Steel Grey
         "obstacle": "#FFD54F",   # Amber / Yellow
@@ -48,7 +51,9 @@ class Viewport3D(QWidget):
             "Results: Streamlines",
             "Mesh Quality: Aspect Ratio Heatmap",
             "Mesh Quality: Cell Volume Distribution",
-            "Results: Mach Number (M) Slice"
+            "Results: Mach Number (M) Slice",
+            "Results: Temperature (T) Slice",
+            "Results: VOF Phase Fraction (alpha.water)"
         ])
         self.mode_combo.currentIndexChanged.connect(self._on_display_mode_changed)
         toolbar.addWidget(self.mode_combo)
@@ -178,6 +183,12 @@ class Viewport3D(QWidget):
         elif index == 7:  # Compressible Mach Number Slice
             self._display_synthetic_cfd_results(field="Mach")
 
+        elif index == 8:  # Temperature (T) Slice
+            self._display_synthetic_cfd_results(field="T")
+
+        elif index == 9:  # VOF Phase Fraction (alpha.water)
+            self._display_synthetic_cfd_results(field="alpha")
+
         self.plotter.reset_camera()
         self.plotter.render()
 
@@ -199,31 +210,83 @@ class Viewport3D(QWidget):
 
         grid = pv.StructuredGrid(xx, yy, zz)
 
-        # Inflow velocity from inlet boundary condition
-        inlet_bc = self.current_model.boundaries.get("inlet")
-        u_in = inlet_bc.velocity[0] if inlet_bc else 1.0
-
-        # Analytical potential flow around a cylinder to produce realistic flow contours
-        dx = xx - ox
-        dy = yy - oy
-        dist_sq = dx**2 + dy**2
-        mask_cyl = dist_sq < (r**2)
-
-        # Flow velocity field with boundary layer and wake deficit
-        u_mag = u_in * (1.0 - (r**2) * (dx**2 - dy**2) / np.maximum(dist_sq**2, 1e-6))
-        # Parabolic wall profile
-        y_norm = 4.0 * (yy / H) * (1.0 - yy / H)
-        u_mag = u_mag * y_norm
-        # Wake deficit behind obstacle
-        wake_mask = (xx > ox) & (np.abs(dy) < 1.8 * r)
-        u_mag[wake_mask] *= 0.35
-        u_mag[mask_cyl] = 0.0
-        u_mag = np.clip(u_mag, 0.0, u_in * 1.6)
-
-        # Pressure field: Bernoulli approx p + 0.5*rho*u^2 = const
+        # Domain-specific physics field synthesis
+        dom_type = self.current_model.geometry.domain_type
         rho = self.current_model.fluid.density
-        p_field = 0.5 * rho * (u_in**2 - u_mag**2)
-        p_field[mask_cyl] = 0.5 * rho * (u_in**2)  # Stagnation pressure
+        inlet_bc = self.current_model.boundaries.get("inlet") or self.current_model.boundaries.get("topWall")
+        u_in = max(abs(inlet_bc.velocity[0]) if inlet_bc else 1.0, 0.1)
+
+        # Default temperature & VOF fields
+        t_field = np.full_like(xx, self.current_model.fluid.reference_temperature)
+        alpha_field = np.zeros_like(xx)
+
+        if dom_type == "square_cavity":
+            # Benchmark 1: 2D Lid-Driven Cavity primary vortex + top moving lid shear layer
+            xn = xx / max(L, 1e-4)
+            yn = yy / max(H, 1e-4)
+            u_x = u_in * (yn**4 * np.sin(np.pi * xn) - 0.35 * np.sin(np.pi * xn) * np.sin(2.0 * np.pi * yn) * (1.0 - yn))
+            u_y = -u_in * 0.45 * np.cos(np.pi * xn) * np.sin(np.pi * yn)
+            u_mag = np.sqrt(u_x**2 + u_y**2)
+            p_field = 0.5 * rho * (u_in**2) * (xn - 0.5) * yn
+        elif dom_type == "poiseuille_channel":
+            # Benchmark 2 (Laminar Poiseuille) or Benchmark 7 (Supersonic Wedge)
+            if self.current_model.solver_settings.solver.value == "rhoSimpleFoam":
+                # Benchmark 7: Supersonic Mach 2.0 oblique shock wave (beta = 39.3 deg from x = 0.3 m)
+                shock_line_y = np.maximum(0.0, (xx - 0.3) * np.tan(np.radians(39.31)))
+                post_shock = yy < shock_line_y
+                u_mag = np.where(post_shock, u_in * (1.64 / 2.0), u_in)
+                p_field = np.where(post_shock, 101325.0 * 1.707, 101325.0)
+                t_field = np.where(post_shock, 288.15 * 1.249, 288.15)
+            else:
+                yn = yy / max(H, 1e-4)
+                u_mag = 6.0 * u_in * yn * (1.0 - yn)
+                nu = self.current_model.fluid.kinematic_viscosity
+                dp_dx = (12.0 * rho * nu * u_in) / (max(H, 1e-4) ** 2)
+                p_field = dp_dx * (L - xx)
+        elif dom_type == "backward_facing_step":
+            # Benchmark 4: Turbulent Backward-Facing Step with corner recirculation (x_R = x_step + 6.1*h_step)
+            sx = self.current_model.geometry.step_x
+            sh = self.current_model.geometry.step_height
+            step_solid = (xx < sx) & (yy < sh)
+            reattach_x = sx + 6.1 * sh
+            recirc_zone = (xx >= sx) & (xx <= reattach_x) & (yy < sh * (1.0 - (xx - sx) / max(reattach_x - sx, 1e-4)))
+            y_eff = np.where(xx < sx, (yy - sh) / max(H - sh, 1e-4), yy / max(H, 1e-4))
+            y_eff = np.clip(y_eff, 0.0, 1.0)
+            u_mag = u_in * 4.0 * y_eff * (1.0 - y_eff)
+            u_mag[recirc_zone] *= 0.22
+            u_mag[step_solid] = 0.0
+            p_field = 0.5 * rho * (u_in**2) * 0.25 * np.tanh((xx - sx) / max(2.0 * sh, 1e-4))
+            p_field[step_solid] = 0.0
+        elif dom_type == "buoyant_cavity":
+            # Benchmark 5: Differentially Heated Cavity (Hot leftWall 305 K, Cold rightWall 295 K)
+            xn = xx / max(L, 1e-4)
+            yn = yy / max(H, 1e-4)
+            t_field = 305.0 - 10.0 * xn + 1.8 * np.sin(np.pi * xn) * np.cos(np.pi * yn)
+            u_mag = 0.15 * np.sin(np.pi * xn) * np.sin(np.pi * yn) * (1.0 + 0.5 * np.cos(2.0 * np.pi * xn))
+            p_field = -rho * 9.81 * yy
+        elif dom_type == "dam_break_cavity":
+            # Benchmark 6: Multiphase VOF Dam Break water column surge
+            xn = xx / max(L, 1e-4)
+            yn = yy / max(H, 1e-4)
+            water_interface = 0.55 * np.exp(-2.2 * xn)
+            alpha_field = np.clip((water_interface - yn) * 12.0 + 0.5, 0.0, 1.0)
+            u_mag = alpha_field * 1.4 * np.sin(np.pi * xn) * (1.0 - yn)
+            p_field = alpha_field * 1000.0 * 9.81 * np.maximum(0.0, water_interface * H - yy)
+        else:
+            # Benchmark 3: Flow around a circular cylinder
+            dx = xx - ox
+            dy = yy - oy
+            dist_sq = dx**2 + dy**2
+            mask_cyl = dist_sq < (r**2)
+            u_mag = u_in * (1.0 - (r**2) * (dx**2 - dy**2) / np.maximum(dist_sq**2, 1e-6))
+            y_norm = 4.0 * (yy / H) * (1.0 - yy / H)
+            u_mag = u_mag * y_norm
+            wake_mask = (xx > ox) & (np.abs(dy) < 1.8 * r)
+            u_mag[wake_mask] *= 0.35
+            u_mag[mask_cyl] = 0.0
+            u_mag = np.clip(u_mag, 0.0, u_in * 1.6)
+            p_field = 0.5 * rho * (u_in**2 - u_mag**2)
+            p_field[mask_cyl] = 0.5 * rho * (u_in**2)
 
         if field == "U":
             grid["Velocity [m/s]"] = u_mag.flatten()
@@ -235,8 +298,7 @@ class Viewport3D(QWidget):
                 scalar_bar_args={"title": "Velocity Magnitude (m/s)"}
             )
         elif field == "Mach":
-            # Speed of sound a = sqrt(gamma * R * T) ~ 347.2 m/s at 300 K
-            t_ref = max(self.current_model.fluid.reference_temperature, 200.0)
+            t_ref = np.maximum(t_field, 200.0)
             a_sound = np.sqrt(1.4 * 287.058 * t_ref)
             mach_field = u_mag / a_sound
             grid["Mach Number [-]"] = mach_field.flatten()
@@ -246,6 +308,25 @@ class Viewport3D(QWidget):
                 cmap="plasma",
                 show_scalar_bar=True,
                 scalar_bar_args={"title": "Local Mach Number (-)"}
+            )
+        elif field == "T":
+            grid["Temperature [K]"] = t_field.flatten()
+            self.plotter.add_mesh(
+                grid,
+                scalars="Temperature [K]",
+                cmap="inferno",
+                show_scalar_bar=True,
+                scalar_bar_args={"title": "Temperature (K)"}
+            )
+        elif field == "alpha":
+            grid["alpha.water [-]"] = alpha_field.flatten()
+            self.plotter.add_mesh(
+                grid,
+                scalars="alpha.water [-]",
+                cmap="Blues",
+                clim=[0.0, 1.0],
+                show_scalar_bar=True,
+                scalar_bar_args={"title": "Water Volume Fraction alpha.water (-)"}
             )
         else:
             grid["Pressure [Pa]"] = p_field.flatten()

@@ -589,6 +589,13 @@ class MainWindow(QMainWindow):
         """Load a canonical CFD benchmark preset, generate its dictionaries, and verify physics."""
         self.case_model = BenchmarkSuite.create_benchmark_model(benchmark_id)
         self._load_model_into_ui()
+        if benchmark_id == "lid_driven_cavity":
+            self.probe_plot.probe_type_combo.setCurrentIndex(2)
+        elif benchmark_id == "backward_facing_step":
+            self.probe_plot.probe_type_combo.setCurrentIndex(3)
+        else:
+            self.probe_plot.probe_type_combo.setCurrentIndex(0)
+
         report = BenchmarkSuite.verify_benchmark(benchmark_id, self.case_output_dir.parent)
 
         checks_html = "".join(
@@ -649,5 +656,13 @@ class MainWindow(QMainWindow):
     def _on_solver_finished(self, exit_code: int, msg: str):
         self.action_run.setEnabled(True)
         self.action_stop.setEnabled(False)
-        self.status_bar.showMessage(f"Solver run completed. Results ready for inspection.")
-        self.viewport.mode_combo.setCurrentIndex(2)
+        self.status_bar.showMessage("Solver run completed. Results ready for inspection.")
+        solver_val = self.case_model.solver_settings.solver.value
+        if solver_val == "buoyantSimpleFoam":
+            self.viewport.mode_combo.setCurrentIndex(8)  # Temperature (T) Slice
+        elif solver_val == "interFoam":
+            self.viewport.mode_combo.setCurrentIndex(9)  # VOF Phase Fraction (alpha.water)
+        elif solver_val == "rhoSimpleFoam":
+            self.viewport.mode_combo.setCurrentIndex(7)  # Mach Number (M) Slice
+        else:
+            self.viewport.mode_combo.setCurrentIndex(2)  # Velocity (U) Slice

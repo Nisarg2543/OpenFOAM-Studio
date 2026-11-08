@@ -65,6 +65,12 @@ class TestGUIWidgets(unittest.TestCase):
         pplot.probe_type_combo.setCurrentIndex(1)
         pplot.update_plot()
         self.assertGreater(len(pplot.curve_cfd.xData), 0)
+        pplot.probe_type_combo.setCurrentIndex(2)
+        pplot.update_plot()
+        self.assertGreater(len(pplot.curve_cfd.xData), 0)
+        pplot.probe_type_combo.setCurrentIndex(3)
+        pplot.update_plot()
+        self.assertGreater(len(pplot.curve_cfd.xData), 0)
 
         # SnappyHexMesh Wake Refinement Box Dialog
         s_dlg = SnappyRefinementDialog(model)

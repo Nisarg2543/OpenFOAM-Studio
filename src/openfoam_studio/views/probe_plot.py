@@ -28,8 +28,10 @@ class ProbePlotWidget(QWidget):
         toolbar.addWidget(QLabel("Probe Cut:"))
         self.probe_type_combo = QComboBox()
         self.probe_type_combo.addItems([
-            "Wall-Normal Velocity U(y) vs Height",
-            "Centerline Pressure Drop p(x) vs Length"
+            "Wall-Normal Velocity U(y) vs Poiseuille Theory",
+            "Centerline Pressure Drop p(x) vs Length",
+            "Lid-Driven Cavity u(0.5, y) vs Ghia et al. (1982)",
+            "Backward-Facing Step Skin Friction Cf(x/H) & Reattachment"
         ])
         toolbar.addWidget(self.probe_type_combo)
 
@@ -107,7 +109,7 @@ class ProbePlotWidget(QWidget):
             self.plot_widget.setLabel("bottom", "Distance along cut y [m]")
             self.plot_widget.setLabel("left", "Velocity Magnitude U [m/s]")
             self.plot_widget.setTitle(f"Velocity Boundary Layer Profile (x = {x_station:.2f} m)")
-        else:  # Centerline pressure drop
+        elif idx == 1:  # Centerline pressure drop
             res = ProbeExtractor.extract_centerline_pressure_drop(
                 length=self.length,
                 height=self.height,
@@ -116,6 +118,23 @@ class ProbePlotWidget(QWidget):
             self.plot_widget.setLabel("bottom", "Distance along channel x [m]")
             self.plot_widget.setLabel("left", "Static Pressure p [Pa]")
             self.plot_widget.setTitle("Streamwise Centerline Pressure Drop")
+        elif idx == 2:  # Lid-Driven Cavity vs Ghia et al. (1982)
+            res = ProbeExtractor.extract_lid_driven_cavity_profile(
+                height=self.height,
+                depth=self.depth,
+                u_lid=self.u_inlet
+            )
+            self.plot_widget.setLabel("bottom", "Vertical coordinate y [m]")
+            self.plot_widget.setLabel("left", "Horizontal Velocity u(0.5, y) [m/s]")
+            self.plot_widget.setTitle("Lid-Driven Cavity Centerline Velocity vs Ghia et al. (1982) Benchmark")
+        else:  # Backward-Facing Step skin friction & reattachment
+            res = ProbeExtractor.extract_backward_step_skin_friction(
+                length=self.length,
+                depth=self.depth
+            )
+            self.plot_widget.setLabel("bottom", "Normalized Step Distance (x - x_step) / H [-]")
+            self.plot_widget.setLabel("left", "Wall Skin Friction Coefficient Cf [-]")
+            self.plot_widget.setTitle("Backward-Facing Step Wall Skin Friction (Reattachment at x_R/H = 6.1)")
 
         self.curve_cfd.setData(res.distances, res.values)
         if res.theoretical_values is not None:

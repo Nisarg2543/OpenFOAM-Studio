@@ -282,6 +282,17 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
         p_res = ProbeExtractor.extract_centerline_pressure_drop(length=2.0, height=0.5, depth=0.1)
         self.assertGreater(p_res.values[0], p_res.values[-1])
 
+        # Lid-driven cavity centerline vs Ghia et al.
+        c_res = ProbeExtractor.extract_lid_driven_cavity_profile(height=1.0, depth=0.1, u_lid=1.0)
+        self.assertAlmostEqual(c_res.values[0], 0.0)
+        self.assertAlmostEqual(c_res.values[-1], 1.0)
+        self.assertLess(np.min(c_res.theoretical_values), -0.20)
+
+        # Backward-facing step skin friction & reattachment
+        bfs_res = ProbeExtractor.extract_backward_step_skin_friction(length=2.0, step_x=0.4, step_height=0.1)
+        self.assertLess(bfs_res.theoretical_values[5], 0.0)     # Inside recirculation zone (x/H < 6.1)
+        self.assertGreater(bfs_res.theoretical_values[-1], 0.0) # Downstream of reattachment (x/H > 6.1)
+
     def test_compressible_calculator_and_rhosimplefoam(self):
         # Subsonic air at 100 m/s, 293.15 K
         subsonic = CompressibleCalculator.evaluate_flow_state(
