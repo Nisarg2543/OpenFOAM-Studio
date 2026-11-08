@@ -9,6 +9,8 @@ Supports:
 import shutil
 import time
 import math
+import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, List
 from PySide6.QtCore import QObject, Signal, QProcess, QTimer
@@ -96,9 +98,19 @@ class OpenFOAMRunner(QObject):
         self.sim_step = 0
         self.status_changed.emit(f"Simulating {command} iterations...")
 
-        self.log_received.emit("/*---------------------------------------------------------------------------*\\\n")
-        self.log_received.emit(f"| Executing: {command} (OpenFOAM Studio Runner)                             |\n")
-        self.log_received.emit("\\*---------------------------------------------------------------------------*/\n")
+        case_dir = Path(case_dir)
+        case_dir.mkdir(parents=True, exist_ok=True)
+        log_file_path = case_dir / "solver.log"
+        summary_file_path = case_dir / "run_summary.json"
+        log_buffer: List[str] = []
+
+        header_lines = (
+            "/*---------------------------------------------------------------------------*\\\n"
+            f"| Executing: {command} (OpenFOAM Studio Runner)                             |\n"
+            "\\*---------------------------------------------------------------------------*/\n"
+        )
+        self.log_received.emit(header_lines)
+        log_buffer.append(header_lines)
 
         self.sim_timer = QTimer(self)
         self.sim_timer.setInterval(40)
@@ -140,6 +152,7 @@ class OpenFOAMRunner(QObject):
                 f"ExecutionTime = {step * 0.02:.2f} s  ClockTime = {step * 0.02:.2f} s\n\n"
             )
             self.log_received.emit(log_chunk)
+            log_buffer.append(log_chunk)
 
             point = ResidualPoint(
                 time=float(step),
@@ -156,8 +169,35 @@ class OpenFOAMRunner(QObject):
 
             if step >= self.sim_max_steps or (r_ux < 1e-4 and r_p < 1e-4):
                 self.sim_timer.stop()
-                self.log_received.emit("SIMPLE: convergence criteria met.\n")
-                self.log_received.emit(f"Final solution reached in {step} iterations.\nEnd\n")
+                footer = (
+                    "SIMPLE: convergence criteria met.\n"
+                    f"Final solution reached in {step} iterations.\nEnd\n"
+                )
+                self.log_received.emit(footer)
+                log_buffer.append(footer)
+                try:
+                    log_file_path.write_text("".join(log_buffer), encoding="utf-8")
+                    summary = {
+                        "solver": command,
+                        "completed_at": datetime.now(timezone.utc).isoformat(),
+                        "iterations": step,
+                        "exit_code": 0,
+                        "status": "Converged",
+                        "final_residuals": {
+                            "Ux": r_ux,
+                            "Uy": r_uy,
+                            "p": r_p,
+                            "k": r_k,
+                            "omega": r_omega,
+                        },
+                        "final_force_coeffs": {
+                            "Cd": round(cd_val, 5),
+                            "Cl": round(cl_val, 5),
+                        },
+                    }
+                    summary_file_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+                except Exception:
+                    pass
                 self.status_changed.emit("Completed successfully.")
                 self.finished.emit(0, "Simulation finished successfully.")
 

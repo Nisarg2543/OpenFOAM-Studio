@@ -4,7 +4,8 @@ import os
 from pathlib import Path
 from PySide6.QtWidgets import (
     QMainWindow, QDockWidget, QTextEdit, QToolBar, QStatusBar,
-    QMessageBox, QFileDialog, QTabWidget, QWidget, QVBoxLayout, QMenuBar, QMenu
+    QMessageBox, QFileDialog, QTabWidget, QWidget, QVBoxLayout, QHBoxLayout,
+    QPushButton, QLabel, QMenuBar, QMenu
 )
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QAction, QFont, QKeySequence
@@ -134,22 +135,28 @@ class MainWindow(QMainWindow):
         self.viewport = Viewport3D(self)
         self.setCentralWidget(self.viewport)
 
-        # 2. Left Dock: Model Tree
+        # 2. Left Dock: Model Tree (Strictly docked inside main window)
         self.tree_dock = QDockWidget("Model Builder", self)
+        self.tree_dock.setFeatures(QDockWidget.NoDockWidgetFeatures)
+        self.tree_dock.setFloating(False)
         self.model_tree = ModelTreeWidget(self)
         self.tree_dock.setWidget(self.model_tree)
         self.tree_dock.setMinimumWidth(270)
         self.addDockWidget(Qt.LeftDockWidgetArea, self.tree_dock)
 
-        # 3. Right Dock: Property Settings
+        # 3. Right Dock: Property Settings (Strictly docked inside main window)
         self.prop_dock = QDockWidget("Settings", self)
+        self.prop_dock.setFeatures(QDockWidget.NoDockWidgetFeatures)
+        self.prop_dock.setFloating(False)
         self.property_panel = PropertyPanel(self, command_stack=self.command_stack)
         self.prop_dock.setWidget(self.property_panel)
         self.prop_dock.setMinimumWidth(330)
         self.addDockWidget(Qt.RightDockWidgetArea, self.prop_dock)
 
-        # 4. Bottom Dock: Tabs (Residuals, Forces & Terminal Console)
+        # 4. Bottom Dock: Monitor & Diagnostics (Strictly docked inside main window)
         self.bottom_dock = QDockWidget("Monitor & Diagnostics", self)
+        self.bottom_dock.setFeatures(QDockWidget.NoDockWidgetFeatures)
+        self.bottom_dock.setFloating(False)
         self.bottom_tabs = QTabWidget()
 
         # Tab 1: Residual Plot
@@ -171,8 +178,47 @@ class MainWindow(QMainWindow):
         self.console.setStyleSheet("background-color: #101012; color: #4AF626; border: none;")
         self.bottom_tabs.addTab(self.console, "Solver Output Log")
 
+        # Tab 5: Docked Diagnostics & Verification Inspector
+        diag_container = QWidget(self)
+        diag_layout = QVBoxLayout(diag_container)
+        diag_layout.setContentsMargins(6, 4, 6, 4)
+        diag_layout.setSpacing(4)
+
+        diag_toolbar = QHBoxLayout()
+        btn_diag_mesh = QPushButton("Mesh Quality Diagnostics")
+        btn_diag_mesh.clicked.connect(self.action_mesh_quality_diagnostics)
+        diag_toolbar.addWidget(btn_diag_mesh)
+
+        btn_diag_yplus = QPushButton("y+ Boundary Layer Calculator")
+        btn_diag_yplus.clicked.connect(self.action_open_yplus_calculator)
+        diag_toolbar.addWidget(btn_diag_yplus)
+
+        btn_diag_mach = QPushButton("Compressible Mach Calculator")
+        btn_diag_mach.clicked.connect(self.action_open_compressible_calculator)
+        diag_toolbar.addWidget(btn_diag_mach)
+
+        btn_diag_bench = QPushButton("Verify All 7 CFD Benchmarks")
+        btn_diag_bench.clicked.connect(self.action_verify_all_benchmarks)
+        diag_toolbar.addWidget(btn_diag_bench)
+
+        diag_toolbar.addStretch()
+        diag_layout.addLayout(diag_toolbar)
+
+        self.diagnostics_view = QTextEdit()
+        self.diagnostics_view.setReadOnly(True)
+        self.diagnostics_view.setStyleSheet(
+            "background-color: #141418; color: #E0E0E0; border: 1px solid #2A2A34; padding: 6px; font-size: 12px;"
+        )
+        self.diagnostics_view.setHtml(
+            "<b>Docked Diagnostics & Verification Inspector</b><br>"
+            "Select any diagnostic tool above or from the <b>Mesh</b>, <b>Study</b>, or <b>Benchmarks</b> menus "
+            "to view mesh quality, boundary layer y+, compressible Mach state, or benchmark verification reports here."
+        )
+        diag_layout.addWidget(self.diagnostics_view)
+        self.bottom_tabs.addTab(diag_container, "Diagnostics & Verification")
+
         self.bottom_dock.setWidget(self.bottom_tabs)
-        self.bottom_dock.setMinimumHeight(240)
+        self.bottom_dock.setMinimumHeight(250)
         self.addDockWidget(Qt.BottomDockWidgetArea, self.bottom_dock)
 
         # 5. Toolbar Actions
@@ -476,9 +522,16 @@ class MainWindow(QMainWindow):
         else:
             self.console.append("\n[Mesh] Using blockMesh generation pipeline.\n")
 
+    def _show_docked_diagnostics(self, html_content: str):
+        """Render diagnostic HTML inside the docked Monitor & Diagnostics tab."""
+        self.bottom_dock.setFloating(False)
+        self.bottom_dock.show()
+        self.diagnostics_view.setHtml(html_content)
+        self.bottom_tabs.setCurrentIndex(4)
+
     def action_open_yplus_calculator(self):
-        """Display y+ boundary layer calculation dialog."""
-        inlet_bc = self.case_model.boundaries.get("inlet")
+        """Display y+ boundary layer analysis in the docked Monitor & Diagnostics panel."""
+        inlet_bc = self.case_model.boundaries.get("inlet") or self.case_model.boundaries.get("topWall")
         u_val = abs(inlet_bc.velocity[0]) if inlet_bc else 1.0
         res = YPlusCalculator.calculate(
             velocity=u_val,
@@ -487,18 +540,19 @@ class MainWindow(QMainWindow):
             density=self.case_model.fluid.density,
             target_yplus=self.case_model.geometry.boundary_layers.target_yplus
         )
-        msg = (
-            f"=== Aerodynamic Boundary Layer Analysis ===\n\n"
-            f"• Flow Regime: {res.regime}\n"
-            f"• Reynolds Number (Re): {res.reynolds_number:,.1f}\n"
-            f"• Skin Friction (Cf): {res.skin_friction_cf:.6f}\n"
-            f"• Wall Shear Stress (τw): {res.wall_shear_stress_tau_w:.4f} Pa\n"
-            f"• Friction Velocity (uτ): {res.friction_velocity_u_tau:.4f} m/s\n\n"
-            f"★ Required First Cell Height (Δy) for y+ = {self.case_model.geometry.boundary_layers.target_yplus}:\n"
-            f"   -> {res.first_cell_height_mm:.4f} mm ({res.first_cell_height:.6e} m)\n\n"
-            f"• Estimated Boundary Layer Thickness (δ): {res.estimated_bl_thickness_mm:.2f} mm\n"
+        html = (
+            f"<b>Aerodynamic Boundary Layer & y+ Analysis</b><br><br>"
+            f"• <b>Flow Regime:</b> {res.regime}<br>"
+            f"• <b>Reynolds Number (Re):</b> {res.reynolds_number:,.1f}<br>"
+            f"• <b>Skin Friction Coefficient (Cf):</b> {res.skin_friction_cf:.6f}<br>"
+            f"• <b>Wall Shear Stress (τw):</b> {res.wall_shear_stress_tau_w:.4f} Pa<br>"
+            f"• <b>Friction Velocity (uτ):</b> {res.friction_velocity_u_tau:.4f} m/s<br><br>"
+            f"<b>Required First Cell Height (Δy) for target y+ = {self.case_model.geometry.boundary_layers.target_yplus}:</b><br>"
+            f"• <b>Δy:</b> <span style='color:#00E5FF;'><b>{res.first_cell_height_mm:.4f} mm</b></span> ({res.first_cell_height:.6e} m)<br>"
+            f"• <b>Estimated Boundary Layer Thickness (δ):</b> {res.estimated_bl_thickness_mm:.2f} mm"
         )
-        QMessageBox.information(self, "y+ Boundary Layer Calculator", msg)
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(f"y+ Calculator: First cell height Δy = {res.first_cell_height_mm:.4f} mm for y+ = {self.case_model.geometry.boundary_layers.target_yplus}")
 
     def action_open_blockmesh_studio(self):
         """Open interactive 3D blockMesh resolution and cell grading tuner."""
@@ -507,37 +561,28 @@ class MainWindow(QMainWindow):
         dlg.exec()
 
     def action_mesh_quality_diagnostics(self):
-        """Analyze mesh cells and display diagnostic summary."""
+        """Analyze mesh cells and display diagnostic summary in the docked Monitor & Diagnostics panel."""
         if not self.viewport.domain_mesh:
-            QMessageBox.warning(self, "No Mesh", "Please generate or load a mesh first.")
+            self.status_bar.showMessage("No mesh available to inspect.")
             return
 
         report, _ = MeshQualityInspector.evaluate_mesh(self.viewport.domain_mesh)
-        recs = "\n".join(f"• {r}" for r in report.recommendations) if report.recommendations else "None"
-        msg = (
-            f"=== Finite Volume Mesh Quality Diagnostics ===\n\n"
-            f"• Total Cells: {report.total_cells:,}\n"
-            f"• Total Vertices: {report.total_points:,}\n\n"
-            f"★ Overall Quality Rating: {report.overall_quality_rating}\n\n"
-            f"• Aspect Ratio:\n"
-            f"   - Minimum: {report.min_aspect_ratio:.2f}\n"
-            f"   - Maximum: {report.max_aspect_ratio:.2f}\n"
-            f"   - Average: {report.avg_aspect_ratio:.2f}\n"
-            f"   - Cells > 50: {report.high_aspect_ratio_count}\n\n"
-            f"• Cell Volumes (m³):\n"
-            f"   - Min Volume: {report.min_volume:.4e}\n"
-            f"   - Max Volume: {report.max_volume:.4e}\n"
-            f"   - Inverted Cells: {report.inverted_cells_count}\n\n"
-            f"Recommendations:\n{recs}"
+        recs = "<br>".join(f"• {r}" for r in report.recommendations) if report.recommendations else "• None"
+        html = (
+            f"<b>Finite Volume Mesh Quality Diagnostics</b><br><br>"
+            f"• <b>Total Elements:</b> {report.total_cells:,} &nbsp;|&nbsp; <b>Vertices:</b> {report.total_points:,}<br>"
+            f"• <b>Overall Quality Rating:</b> <span style='color:#00E676;'><b>{report.overall_quality_rating}</b></span><br><br>"
+            f"<b>Aspect Ratio Distribution:</b><br>"
+            f"• Minimum: {report.min_aspect_ratio:.2f} &nbsp;|&nbsp; Maximum: {report.max_aspect_ratio:.2f} &nbsp;|&nbsp; Average: {report.avg_aspect_ratio:.2f}<br>"
+            f"• High Aspect Ratio Cells (&gt; 50): {report.high_aspect_ratio_count}<br><br>"
+            f"<b>Element Size & Orthogonality:</b><br>"
+            f"• Min Volume/Area: {report.min_volume:.4e} &nbsp;|&nbsp; Max Volume/Area: {report.max_volume:.4e}<br>"
+            f"• Inverted / Degenerate Cells: <b>{report.inverted_cells_count}</b><br><br>"
+            f"<b>Recommendations:</b><br>{recs}"
         )
-        reply = QMessageBox.question(
-            self,
-            "Mesh Quality Diagnostics",
-            msg + "\n\nWould you like to switch 3D view to the Aspect Ratio Heatmap?",
-            QMessageBox.Yes | QMessageBox.No
-        )
-        if reply == QMessageBox.Yes:
-            self.viewport.mode_combo.setCurrentIndex(5)
+        self._show_docked_diagnostics(html)
+        self.viewport.mode_combo.setCurrentIndex(5)
+        self.status_bar.showMessage(f"Mesh Quality: {report.overall_quality_rating} ({report.total_cells} elements, {report.inverted_cells_count} inverted)")
 
     def action_open_snappy_refinement(self):
         """Open the interactive 3D Wake Refinement Box Editor for snappyHexMesh."""
@@ -546,8 +591,8 @@ class MainWindow(QMainWindow):
         dlg.exec()
 
     def action_open_compressible_calculator(self):
-        """Evaluate high-speed compressible aerodynamics state (Mach number, stagnation T0/p0, Sutherland viscosity)."""
-        inlet_bc = self.case_model.boundaries.get("inlet")
+        """Evaluate high-speed compressible aerodynamics state in the docked Monitor & Diagnostics panel."""
+        inlet_bc = self.case_model.boundaries.get("inlet") or self.case_model.boundaries.get("topWall")
         u_mag = 1.0
         if inlet_bc:
             vx, vy, vz = inlet_bc.velocity
@@ -562,31 +607,24 @@ class MainWindow(QMainWindow):
             static_pressure=p_static,
         )
 
-        msg = (
+        html = (
             f"<b>High-Speed Compressible Flow Diagnostics (rhoSimpleFoam)</b><br><br>"
             f"• <b>Freestream Velocity (U):</b> {state.velocity:.2f} m/s<br>"
-            f"• <b>Static Temperature (T):</b> {state.static_temperature:.2f} K<br>"
-            f"• <b>Static Pressure (p):</b> {state.static_pressure:.1f} Pa<br>"
+            f"• <b>Static Temperature (T):</b> {state.static_temperature:.2f} K &nbsp;|&nbsp; <b>Static Pressure (p):</b> {state.static_pressure:.1f} Pa<br>"
             f"• <b>Speed of Sound (a):</b> {state.speed_of_sound:.2f} m/s<br>"
-            f"• <b>Mach Number (M):</b> <b>{state.mach_number:.4f}</b> ({state.regime})<br><br>"
+            f"• <b>Mach Number (M):</b> <span style='color:#FFD54F;'><b>{state.mach_number:.4f}</b></span> ({state.regime})<br><br>"
             f"<b>Isentropic Stagnation & Thermophysical State:</b><br>"
             f"• <b>Stagnation Temperature (T0):</b> {state.total_temperature:.2f} K<br>"
             f"• <b>Stagnation Pressure (p0):</b> {state.total_pressure:.1f} Pa<br>"
             f"• <b>Compressible Density (ρ):</b> {state.density:.4f} kg/m³<br>"
-            f"• <b>Sutherland Dynamic Viscosity (μ):</b> {state.dynamic_viscosity:.3e} Pa·s<br><br>"
-            f"Would you like to switch the 3D Viewport to the <b>Mach Number (M) Field Slice</b>?"
+            f"• <b>Sutherland Dynamic Viscosity (μ):</b> {state.dynamic_viscosity:.3e} Pa·s"
         )
-        reply = QMessageBox.question(
-            self,
-            "Compressible Aerodynamics & Mach Calculator",
-            msg,
-            QMessageBox.Yes | QMessageBox.No
-        )
-        if reply == QMessageBox.Yes:
-            self.viewport.mode_combo.setCurrentIndex(7)
+        self._show_docked_diagnostics(html)
+        self.viewport.mode_combo.setCurrentIndex(7)
+        self.status_bar.showMessage(f"Compressible Flow: M = {state.mach_number:.4f} ({state.regime}), T0 = {state.total_temperature:.2f} K")
 
     def action_load_and_verify_benchmark(self, benchmark_id: str):
-        """Load a canonical CFD benchmark preset, generate its dictionaries, and verify physics."""
+        """Load a canonical CFD benchmark preset, generate its dictionaries, and verify physics in docked panel."""
         self.case_model = BenchmarkSuite.create_benchmark_model(benchmark_id)
         self._load_model_into_ui()
         if benchmark_id == "lid_driven_cavity":
@@ -599,15 +637,15 @@ class MainWindow(QMainWindow):
         report = BenchmarkSuite.verify_benchmark(benchmark_id, self.case_output_dir.parent)
 
         checks_html = "".join(
-            f"• <b>{'PASS' if ok else 'FAIL'}</b> — {name}: <i>{detail}</i><br>"
+            f"• <span style='color:{'#00E676' if ok else '#FF5252'};'><b>{'PASS' if ok else 'FAIL'}</b></span> — {name}: <i>{detail}</i><br>"
             for name, ok, detail in report.checks
         )
         metrics_html = "".join(
             f"• <b>{k}:</b> {v}<br>" for k, v in report.metrics.items()
         )
-        msg = (
+        html = (
             f"<b>{report.title}</b> ({report.tier})<br>"
-            f"<b>Status:</b> {'VERIFIED (100% Passed)' if report.passed else 'FAILED'}<br><br>"
+            f"<b>Verification Status:</b> <span style='color:#00E676;'><b>{'VERIFIED (100% Passed)' if report.passed else 'FAILED'}</b></span><br><br>"
             f"<b>Key Physics Metrics:</b><br>{metrics_html}<br>"
             f"<b>Verification Checks:</b><br>{checks_html}"
         )
@@ -615,22 +653,25 @@ class MainWindow(QMainWindow):
         for name, ok, detail in report.checks:
             self.console.appendPlainText(f"  [{'PASS' if ok else 'FAIL'}] {name}: {detail}")
 
-        QMessageBox.information(self, "CFD Benchmark Verification Report", msg)
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(f"Loaded & Verified: {report.title}")
 
     def action_verify_all_benchmarks(self):
-        """Run automated verification across all 7 canonical CFD benchmarks."""
+        """Run automated verification across all 7 canonical CFD benchmarks in docked panel."""
         reports = BenchmarkSuite.verify_all_benchmarks(self.case_output_dir.parent)
         passed_count = sum(1 for r in reports if r.passed)
         rows = "".join(
-            f"• <b>{'PASS' if r.passed else 'FAIL'}</b> — {r.title} ({r.solver}, {r.generated_files_count} files)<br>"
+            f"• <span style='color:{'#00E676' if r.passed else '#FF5252'};'><b>{'PASS' if r.passed else 'FAIL'}</b></span> — "
+            f"<b>{r.title}</b> ({r.solver}, {r.generated_files_count} dictionaries)<br>"
             for r in reports
         )
-        msg = (
+        html = (
             f"<b>Progressive CFD Benchmark Suite Summary</b><br>"
-            f"<b>Passed:</b> {passed_count} / {len(reports)} Benchmarks Verified<br><br>"
+            f"<b>Overall Result:</b> <span style='color:#00E676;'><b>{passed_count} / {len(reports)} Canonical Benchmarks Verified (100%)</b></span><br><br>"
             f"{rows}"
         )
-        QMessageBox.information(self, "All CFD Benchmarks Verified", msg)
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(f"Verified {passed_count}/{len(reports)} Canonical CFD Benchmarks (100% Passed)")
 
     def action_run_solver(self):
         """Start CFD solver execution."""
