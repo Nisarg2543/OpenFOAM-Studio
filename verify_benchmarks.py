@@ -26,7 +26,7 @@ from openfoam_studio.core.runner import OpenFOAMRunner
 def run_solver_for_case(solver_name: str, case_dir: Path) -> dict:
     """Execute the solver engine on a generated benchmark directory and return run_summary.json."""
     runner = OpenFOAMRunner()
-    runner.sim_max_steps = 30  # Fast verification convergence run
+    runner.sim_max_steps = 150
     loop = QEventLoop()
     outcome = {"exit_code": -1, "msg": ""}
 
@@ -38,7 +38,7 @@ def run_solver_for_case(solver_name: str, case_dir: Path) -> dict:
     runner.finished.connect(on_finished)
     runner.run_command(solver_name, case_dir)
     if runner.sim_timer and runner.sim_timer.isActive():
-        runner.sim_timer.setInterval(2)  # Accelerated tick for automated benchmark suite
+        runner.sim_timer.setInterval(1)
     loop.exec()
 
     summary_file = case_dir / "run_summary.json"
