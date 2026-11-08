@@ -13,6 +13,7 @@ from PySide6.QtCore import Qt, Signal
 
 from openfoam_studio.core.mesh_builder import MeshBuilder
 from openfoam_studio.core.mesh_quality import MeshQualityInspector
+from openfoam_studio.core.post_processor import PostProcessingEngine
 from openfoam_studio.models.case_model import CaseModel
 
 
@@ -64,6 +65,9 @@ class Viewport3D(QWidget):
             "ParaView 3D Iso-Surface Contours",
             "ParaView 3D Velocity Vector Glyphs",
             "Slice: Vorticity / Shear Magnitude",
+            "ParaView+ 3D Vortex Cores (Q-Criterion)",
+            "ParaView+ Total Pressure (p0) Slice",
+            "ParaView+ Pressure Coefficient (Cp) Slice",
         ])
         self.mode_combo.currentIndexChanged.connect(self._on_display_mode_changed)
         toolbar_top.addWidget(self.mode_combo)
@@ -311,6 +315,15 @@ class Viewport3D(QWidget):
         elif index == 13:  # Slice: Vorticity / Shear Magnitude
             self._display_synthetic_cfd_results(field="Vorticity")
 
+        elif index == 14:  # ParaView+ 3D Vortex Cores (Q-Criterion)
+            self._display_paraview_q_criterion()
+
+        elif index == 15:  # ParaView+ Total Pressure (p0) Slice
+            self._display_synthetic_cfd_results(field="p0")
+
+        elif index == 16:  # ParaView+ Pressure Coefficient (Cp) Slice
+            self._display_synthetic_cfd_results(field="Cp")
+
         if not preserve_camera:
             self.plotter.reset_camera()
         self.plotter.render()
@@ -515,6 +528,7 @@ class Viewport3D(QWidget):
         grid["Mach Number [-]"] = mach_field.ravel(order="F")
         grid["alpha.water [-]"] = alpha_field.ravel(order="F")
 
+        PostProcessingEngine.enrich_volume_with_derived_fields(grid, self.current_model)
         self.volume_grid = grid
         return grid
 
@@ -547,6 +561,8 @@ class Viewport3D(QWidget):
             "T": ("Temperature [K]", "inferno", "Temperature (K)"),
             "alpha": ("alpha.water [-]", "Blues", "Water Volume Fraction alpha.water (-)"),
             "Vorticity": ("Vorticity [1/s]", "viridis", "Spanwise Vorticity Magnitude (1/s)"),
+            "p0": ("Total Pressure p0 [Pa]", "plasma", "Stagnation / Total Pressure p0 (Pa)"),
+            "Cp": ("Pressure Coefficient Cp [-]", "coolwarm", "Pressure Coefficient Cp (-)"),
         }
         scalar_name, default_cmap, bar_title = field_map.get(field, field_map["U"])
         cmap = self._resolve_colormap(default_cmap)
@@ -609,6 +625,32 @@ class Viewport3D(QWidget):
             return
         if "obstacle" in self.patch_meshes:
             self.plotter.add_mesh(self.patch_meshes["obstacle"], color="#FFD54F", opacity=0.9)
+        self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
+
+    def _display_paraview_q_criterion(self):
+        """Render ParaView+ 3D Q-Criterion vortex core iso-surfaces colored by local velocity."""
+        vol = self._build_3d_solution_volume()
+        qmin, qmax = vol.get_data_range("Q-Criterion [1/s^2]")
+        frac = self.slice_slider.value() / 100.0
+        q_thresh = max(qmin + frac * 0.65 * max(qmax - qmin, 1e-4), 1e-4)
+        levels = np.linspace(q_thresh * 0.4, max(q_thresh, 1e-3), 4)
+        vortex_cores = vol.contour(isosurfaces=levels, scalars="Q-Criterion [1/s^2]")
+        cmap = self._resolve_colormap("turbo")
+        if vortex_cores.n_points > 0:
+            self.plotter.add_mesh(
+                vortex_cores,
+                scalars="Velocity [m/s]",
+                cmap=cmap,
+                opacity=0.86,
+                show_edges=self.chk_edges.isChecked(),
+                show_scalar_bar=True,
+                scalar_bar_args={"title": "Q-Criterion Vortex Cores: Velocity (m/s)"},
+            )
+        else:
+            self._display_synthetic_cfd_results(field="Vorticity")
+            return
+        if "obstacle" in self.patch_meshes:
+            self.plotter.add_mesh(self.patch_meshes["obstacle"], color="#FFD54F", opacity=0.92)
         self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
 
     def _display_paraview_vector_glyphs(self):

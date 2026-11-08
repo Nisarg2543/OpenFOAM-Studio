@@ -22,6 +22,8 @@ from openfoam_studio.core.blockmesh_studio import BlockMeshStudio, BlockMeshGrad
 from openfoam_studio.core.probes import ProbeExtractor
 from openfoam_studio.core.compressible import CompressibleCalculator
 from openfoam_studio.core.benchmarks import BenchmarkSuite
+from openfoam_studio.core.foam_reader import OpenFOAMCaseReader
+from openfoam_studio.core.post_processor import PostProcessingEngine
 
 
 class TestOpenFOAMStudioCore(unittest.TestCase):
@@ -343,6 +345,42 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
                     rep.passed,
                     msg=f"Benchmark {rep.benchmark_id} failed: {rep.checks}"
                 )
+
+    def test_native_openfoam_case_reader(self):
+        model = BenchmarkSuite.create_benchmark_model("naca0012_airfoil")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            case_dir = Path(tmp_dir) / model.case_name
+            CaseGenerator(model).generate_case_files(case_dir)
+            (case_dir / "100").mkdir(exist_ok=True)
+            imported_model, meta = OpenFOAMCaseReader.import_case_directory(case_dir)
+            self.assertEqual(meta.solver, "simpleFoam")
+            self.assertIn("0", meta.time_directories)
+            self.assertIn("100", meta.time_directories)
+            self.assertIn("U", meta.available_fields)
+            self.assertIn("inlet", imported_model.boundaries)
+            self.assertAlmostEqual(imported_model.boundaries["inlet"].velocity[0], 15.0)
+
+    def test_paraview_plus_post_processor(self):
+        model = BenchmarkSuite.create_benchmark_model("venturi_nozzle_flow")
+        _, patches = MeshBuilder.build_channel_with_obstacle(model.geometry)
+        nx, ny, nz = 20, 10, 3
+        x = np.linspace(0, model.geometry.length, nx)
+        y = np.linspace(0, model.geometry.height, ny)
+        z = np.linspace(0, model.geometry.depth, nz)
+        xx, yy, zz = np.meshgrid(x, y, z, indexing="ij")
+        import pyvista as pv
+        grid = pv.StructuredGrid(xx, yy, zz)
+        grid["Velocity [m/s]"] = np.full(grid.n_points, 3.0)
+        grid["Pressure [Pa]"] = np.linspace(5000.0, 0.0, grid.n_points)
+        grid["Vorticity [1/s]"] = np.full(grid.n_points, 12.0)
+        grid["Temperature [K]"] = np.full(grid.n_points, 300.0)
+        rep = PostProcessingEngine.evaluate_report(grid, patches, model)
+        self.assertGreater(rep.max_velocity_ms, 0.0)
+        self.assertGreater(rep.total_pressure_drop_pa, 0.0)
+        self.assertGreater(len(rep.patch_integrals), 0)
+        self.assertIn("Total Pressure p0 [Pa]", grid.point_data)
+        self.assertIn("Pressure Coefficient Cp [-]", grid.point_data)
+        self.assertIn("Q-Criterion [1/s^2]", grid.point_data)
 
 
 if __name__ == "__main__":

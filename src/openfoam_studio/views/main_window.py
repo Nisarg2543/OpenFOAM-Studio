@@ -29,6 +29,8 @@ from openfoam_studio.core.yplus_calculator import YPlusCalculator
 from openfoam_studio.core.mesh_quality import MeshQualityInspector
 from openfoam_studio.core.compressible import CompressibleCalculator
 from openfoam_studio.core.benchmarks import BenchmarkSuite
+from openfoam_studio.core.foam_reader import OpenFOAMCaseReader
+from openfoam_studio.core.post_processor import PostProcessingEngine
 
 
 class MainWindow(QMainWindow):
@@ -203,7 +205,11 @@ class MainWindow(QMainWindow):
         btn_diag_mach.clicked.connect(self.action_open_compressible_calculator)
         diag_toolbar.addWidget(btn_diag_mach)
 
-        btn_diag_bench = QPushButton("Verify All 7 CFD Benchmarks")
+        btn_diag_integrals = QPushButton("ParaView+ Surface & Volume Integrals")
+        btn_diag_integrals.clicked.connect(self.action_paraview_surface_integrals)
+        diag_toolbar.addWidget(btn_diag_integrals)
+
+        btn_diag_bench = QPushButton("Verify All 12 CFD Benchmarks")
         btn_diag_bench.clicked.connect(self.action_verify_all_benchmarks)
         diag_toolbar.addWidget(btn_diag_bench)
 
@@ -266,6 +272,10 @@ class MainWindow(QMainWindow):
         act_import_cad = QAction("&Import CAD (STEP / STL)...", self)
         act_import_cad.triggered.connect(self.action_import_cad)
         file_menu.addAction(act_import_cad)
+
+        act_import_foam = QAction("Import &OpenFOAM Case Directory...", self)
+        act_import_foam.triggered.connect(self.action_import_openfoam_case)
+        file_menu.addAction(act_import_foam)
 
         act_export_foam = QAction("&Export OpenFOAM Dictionaries", self)
         act_export_foam.triggered.connect(self.action_generate_case)
@@ -338,6 +348,10 @@ class MainWindow(QMainWindow):
         act_mach.triggered.connect(self.action_open_compressible_calculator)
         solver_menu.addAction(act_mach)
 
+        act_integrals = QAction("&ParaView+ Surface & Volume Integrals...", self)
+        act_integrals.triggered.connect(self.action_paraview_surface_integrals)
+        solver_menu.addAction(act_integrals)
+
         # --- Benchmarks Menu ---
         bench_menu = menu_bar.addMenu("&Benchmarks")
         for b_id, b_tier, b_title in BenchmarkSuite.BENCHMARK_LIST:
@@ -346,7 +360,7 @@ class MainWindow(QMainWindow):
             bench_menu.addAction(act_b)
 
         bench_menu.addSeparator()
-        act_verify_all = QAction("Verify &All 7 Canonical CFD Benchmarks...", self)
+        act_verify_all = QAction("Verify &All 12 Canonical CFD Benchmarks...", self)
         act_verify_all.triggered.connect(self.action_verify_all_benchmarks)
         bench_menu.addAction(act_verify_all)
 
@@ -526,6 +540,67 @@ class MainWindow(QMainWindow):
                     self.status_bar.showMessage(f"Imported CAD: {p.name}")
             except Exception as e:
                 QMessageBox.warning(self, "CAD Import Warning", f"Could not load CAD: {e}")
+
+    def action_import_openfoam_case(self, case_dir_override: Path | None = None):
+        """Import an existing native OpenFOAM case directory (0/, constant/, system/) into the studio."""
+        if case_dir_override is not None:
+            folder = str(case_dir_override)
+        else:
+            folder = QFileDialog.getExistingDirectory(
+                self, "Select OpenFOAM Case Directory (containing 0/, constant/, system/)", str(Path.cwd())
+            )
+        if not folder:
+            return
+        try:
+            model, meta = OpenFOAMCaseReader.import_case_directory(Path(folder))
+            self.case_model = model
+            self._load_model_into_ui()
+            html = (
+                f"<b>Imported Native OpenFOAM Case Directory</b><br><br>"
+                f"• <b>Case Directory:</b> <code>{meta.case_dir}</code><br>"
+                f"• <b>Solver Application:</b> {meta.solver}<br>"
+                f"• <b>Discovered Time Directories:</b> {', '.join(meta.time_directories) or '0'}<br>"
+                f"• <b>Available Field Dictionaries (0/):</b> {', '.join(meta.available_fields)}<br>"
+                f"• <b>Boundary Patches:</b> {', '.join(meta.patch_names)}"
+            )
+            self._show_docked_diagnostics(html)
+            self.status_bar.showMessage(f"Imported OpenFOAM case: {meta.case_dir.name} ({len(meta.patch_names)} patches)")
+        except Exception as e:
+            self._show_docked_diagnostics(f"<b style='color:#FF5252;'>OpenFOAM Case Import Error:</b> {e}")
+
+    def action_paraview_surface_integrals(self):
+        """Compute ParaView+ one-click surface patch integrals and 3D volume statistics in docked panel."""
+        vol = self.viewport._build_3d_solution_volume()
+        rep = PostProcessingEngine.evaluate_report(vol, self.viewport.patch_meshes, self.case_model)
+        patch_rows = "".join(
+            f"• <b>{p.patch_name}</b> (A = {p.area_m2:.4f} m²): "
+            f"|U| = {p.mean_velocity_ms:.3f} m/s, "
+            f"Q = {p.volumetric_flow_m3s:.4f} m³/s, "
+            f"ṁ = {p.mass_flow_kgs:.4f} kg/s, "
+            f"p̄ = {p.mean_static_pressure_pa:.2f} Pa, "
+            f"p̄₀ = {p.mean_total_pressure_pa:.2f} Pa, "
+            f"T̄ = {p.mean_temperature_k:.2f} K<br>"
+            for p in rep.patch_integrals
+        )
+        html = (
+            f"<b>ParaView+ Surface Patch Integrals & 3D Volumetric Field Statistics</b><br>"
+            f"<b>Case:</b> {rep.case_name} &nbsp;|&nbsp; <b>Solver:</b> {rep.solver} &nbsp;|&nbsp; "
+            f"<b>Domain Volume:</b> {rep.domain_volume_m3:.4f} m³<br><br>"
+            f"<b>3D Volumetric Extrema & Derived Quantities:</b><br>"
+            f"• <b>Velocity Magnitude (|U|):</b> Max = <span style='color:#00E5FF;'><b>{rep.max_velocity_ms:.3f} m/s</b></span>, "
+            f"Volume Mean = {rep.mean_velocity_ms:.3f} m/s<br>"
+            f"• <b>Static Pressure Range (p):</b> [{rep.min_pressure_pa:.2f}, {rep.max_pressure_pa:.2f}] Pa &nbsp;|&nbsp; "
+            f"<b>Total Pressure Loss (Δp₀):</b> <span style='color:#FFD54F;'><b>{rep.total_pressure_drop_pa:.2f} Pa</b></span><br>"
+            f"• <b>Peak Vorticity (|ω|):</b> {rep.max_vorticity_1s:.2f} s⁻¹ &nbsp;|&nbsp; "
+            f"<b>Peak Q-Criterion (Vortex Cores):</b> {rep.max_q_criterion:.2f} s⁻²<br>"
+            f"• <b>Temperature Range (T):</b> [{rep.min_temperature_k:.2f}, {rep.max_temperature_k:.2f}] K<br><br>"
+            f"<b>Boundary Patch Surface Integrals (Mass Flow ṁ, Volumetric Flux Q, Area-Weighted p̄ & p̄₀):</b><br>"
+            f"{patch_rows}"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(
+            f"ParaView+ Integrals: U_max = {rep.max_velocity_ms:.2f} m/s, Δp0 = {rep.total_pressure_drop_pa:.2f} Pa"
+        )
 
     def action_generate_case(self):
         """Export case directory structure."""

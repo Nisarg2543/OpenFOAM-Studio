@@ -114,14 +114,18 @@ class TestGUIWidgets(unittest.TestCase):
             win.action_load_and_verify_benchmark(b_id)
             self.assertIn("VERIFIED (100% Passed)", win.diagnostics_view.toPlainText())
 
-        # Test ParaView 3D Post-Processing filters (Slice, Clip Volume, Iso-Surface, Vector Glyphs, Vorticity)
-        for mode_idx in [2, 3, 4, 10, 11, 12, 13]:
+        # Test ParaView & ParaView+ 3D Post-Processing filters (Slice, Clip Volume, Iso-Surface, Vector Glyphs, Vorticity, Q-Criterion, p0, Cp)
+        for mode_idx in [2, 3, 4, 10, 11, 12, 13, 14, 15, 16]:
             win.viewport.mode_combo.setCurrentIndex(mode_idx)
         win.viewport.axis_combo.setCurrentIndex(1)  # X-Plane
         win.viewport.slice_slider.setValue(65)
         win.viewport.cmap_combo.setCurrentIndex(2)  # viridis
         win.viewport.chk_edges.setChecked(True)
         win.viewport.mode_combo.setCurrentIndex(0)
+
+        # Test ParaView+ Surface & Volume Integrals in docked panel
+        win.action_paraview_surface_integrals()
+        self.assertIn("ParaView+ Surface Patch Integrals", win.diagnostics_view.toPlainText())
 
 
 if __name__ == "__main__":
