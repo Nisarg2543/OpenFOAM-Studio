@@ -209,7 +209,7 @@ class MainWindow(QMainWindow):
         btn_diag_integrals.clicked.connect(self.action_paraview_surface_integrals)
         diag_toolbar.addWidget(btn_diag_integrals)
 
-        btn_diag_bench = QPushButton("Verify All 12 CFD Benchmarks")
+        btn_diag_bench = QPushButton("Verify All 15 CFD Benchmarks")
         btn_diag_bench.clicked.connect(self.action_verify_all_benchmarks)
         diag_toolbar.addWidget(btn_diag_bench)
 
@@ -360,7 +360,7 @@ class MainWindow(QMainWindow):
             bench_menu.addAction(act_b)
 
         bench_menu.addSeparator()
-        act_verify_all = QAction("Verify &All 12 Canonical CFD Benchmarks...", self)
+        act_verify_all = QAction("Verify &All 15 Canonical CFD Benchmarks...", self)
         act_verify_all.triggered.connect(self.action_verify_all_benchmarks)
         bench_menu.addAction(act_verify_all)
 

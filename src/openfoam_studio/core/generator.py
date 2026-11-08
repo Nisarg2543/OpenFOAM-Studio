@@ -749,7 +749,7 @@ boundary
         );
     }
 );
-{% elif domain_type in ("square_cavity", "buoyant_cavity", "dam_break_cavity") %}
+{% elif domain_type in ("square_cavity", "buoyant_cavity", "dam_break_cavity", "rotating_mrf_mixer") %}
 vertices
 (
     (0 0 0)
@@ -895,6 +895,57 @@ boundary
 // ************************************************************************* //
 """
 
+FV_OPTIONS_TEMPLATE = HEADER_TEMPLATE + """
+porosity1
+{
+    type            explicitPorositySource;
+    active          yes;
+
+    explicitPorositySourceCoeffs
+    {
+        selectionMode   cellZone;
+        cellZone        {{ zone_name }};
+        type            DarcyForchheimer;
+
+        DarcyForchheimerCoeffs
+        {
+            d   ({{ darcy_d[0] }} {{ darcy_d[1] }} {{ darcy_d[2] }});
+            f   ({{ forchheimer_f[0] }} {{ forchheimer_f[1] }} {{ forchheimer_f[2] }});
+
+            coordinateSystem
+            {
+                type    cartesian;
+                origin  (0 0 0);
+                coordinateRotation
+                {
+                    type    axesRotation;
+                    e1      (1 0 0);
+                    e2      (0 1 0);
+                }
+            }
+        }
+    }
+}
+
+// ************************************************************************* //
+"""
+
+MRF_PROPERTIES_TEMPLATE = HEADER_TEMPLATE + """
+MRF1
+{
+    cellZone    {{ zone_name }};
+    active      yes;
+
+    nonRotatingPatches ();
+
+    origin      ({{ origin[0] }} {{ origin[1] }} {{ origin[2] }});
+    axis        ({{ axis[0] }} {{ axis[1] }} {{ axis[2] }});
+    omega       {{ omega_rads }};
+}
+
+// ************************************************************************* //
+"""
+
 
 class CaseGenerator:
     """Generates an entire OpenFOAM case directory."""
@@ -921,6 +972,8 @@ class CaseGenerator:
                 "system/snappyHexMeshDict": SNAPPY_HEX_MESH_DICT_TEMPLATE,
                 "system/decomposeParDict": DECOMPOSE_PAR_DICT_TEMPLATE,
                 "system/setFieldsDict": SET_FIELDS_DICT_TEMPLATE,
+                "constant/fvOptions": FV_OPTIONS_TEMPLATE,
+                "constant/MRFProperties": MRF_PROPERTIES_TEMPLATE,
             }),
             autoescape=select_autoescape([])
         )
@@ -1095,6 +1148,27 @@ class CaseGenerator:
                     "boundaries": bc_view
                 }),
             ])
+
+        if self.model.porous_media.enabled or self.model.geometry.domain_type == "porous_plug_channel":
+            files_to_render.append((
+                "constant/fvOptions", "dictionary", "constant", "fvOptions", {
+                    "zone_name": self.model.porous_media.zone_name,
+                    "darcy_d": self.model.porous_media.darcy_d,
+                    "forchheimer_f": self.model.porous_media.forchheimer_f,
+                }
+            ))
+
+        if self.model.mrf_rotation.enabled or self.model.geometry.domain_type == "rotating_mrf_mixer":
+            import math
+            omega_rads = round(self.model.mrf_rotation.rpm * 2.0 * math.pi / 60.0, 4)
+            files_to_render.append((
+                "constant/MRFProperties", "dictionary", "constant", "MRFProperties", {
+                    "zone_name": self.model.mrf_rotation.zone_name,
+                    "origin": self.model.mrf_rotation.origin,
+                    "axis": self.model.mrf_rotation.axis,
+                    "omega_rads": omega_rads,
+                }
+            ))
 
         for rel_path, f_class, f_loc, f_obj, extra_ctx in files_to_render:
             tmpl = self.env.get_template(rel_path)

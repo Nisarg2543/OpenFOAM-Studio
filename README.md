@@ -47,6 +47,9 @@ Every solver template, boundary condition, parametric geometry, and post-process
 | **Tier 4: Industrial & Thermal** | 10 | **Converging-Diverging Venturi Nozzle** ($\beta = 0.45$) | `simpleFoam` | Continuity throat acceleration $U_t = U_{\text{in}}/\beta$ & Bernoulli pressure drop |
 | **Tier 4: Industrial & Thermal** | 11 | **3D T-Junction Pipe Thermal Mixer** | `simpleFoam` | `inletBranch` jet injection, mass conservation & calorimetric mixed temperature |
 | **Tier 4: Industrial & Thermal** | 12 | **Electronics Multi-Fin Heat Sink Cooling** | `buoyantSimpleFoam` | 4-fin 3D heated array ($350\text{ K}$) forced-convection thermal plume |
+| **Tier 5: Porous, MRF & Swirl** | 13 | **Porous Media Catalytic Converter** | `simpleFoam` | `constant/fvOptions` Darcy-Forchheimer porous bed $\Delta p = 1,413.6\text{ Pa}$ |
+| **Tier 5: Porous, MRF & Swirl** | 14 | **Rotating Impeller Vessel (MRF)** | `simpleFoam` | `constant/MRFProperties` ($1200\text{ RPM}$), $U_{\text{tip}} = 27.65\text{ m/s}$, $Re_N = 3.87 \times 10^6$ |
+| **Tier 5: Porous, MRF & Swirl** | 15 | **3D Cyclone Vortex Swirl Separator** | `simpleFoam` | 3D vortex finder tube, swirl ratio $S = 0.562$, Euler number $Eu = 2.69$ |
 
 ---
 

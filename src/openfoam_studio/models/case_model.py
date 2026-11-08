@@ -186,6 +186,28 @@ class MultiphaseSettings:
 
 
 @dataclass
+class PorousMediaSettings:
+    """Darcy-Forchheimer porous media resistance settings for constant/fvOptions."""
+    enabled: bool = False
+    zone_name: str = "porousCatalystBed"
+    darcy_d: Tuple[float, float, float] = (5.0e6, 1.0e8, 1.0e8)       # 1/m^2
+    forchheimer_f: Tuple[float, float, float] = (250.0, 5000.0, 5000.0) # 1/m
+    porosity_x_start: float = 0.6
+    porosity_x_end: float = 1.2
+
+
+@dataclass
+class MRFRotationSettings:
+    """Multiple Reference Frame (MRF) rotating impeller settings for constant/MRFProperties."""
+    enabled: bool = False
+    zone_name: str = "rotorCellZone"
+    rpm: float = 1200.0                 # Rotational speed [RPM]
+    rotor_radius: float = 0.22          # Impeller radius [m]
+    origin: Tuple[float, float, float] = (0.5, 0.5, 0.05)
+    axis: Tuple[float, float, float] = (0.0, 0.0, 1.0)
+
+
+@dataclass
 class CaseModel:
     """Master model representing the whole CFD study."""
     case_name: str = "Cavity_Or_Channel_Study"
@@ -194,6 +216,8 @@ class CaseModel:
     fluid: FluidProperties = field(default_factory=FluidProperties)
     thermophysical: ThermophysicalProperties = field(default_factory=ThermophysicalProperties)
     multiphase: MultiphaseSettings = field(default_factory=MultiphaseSettings)
+    porous_media: PorousMediaSettings = field(default_factory=PorousMediaSettings)
+    mrf_rotation: MRFRotationSettings = field(default_factory=MRFRotationSettings)
     turbulence_model: TurbulenceModelType = TurbulenceModelType.K_OMEGA_SST
     solver_settings: SolverSettings = field(default_factory=SolverSettings)
     force_coeffs: ForceCoeffsSettings = field(default_factory=ForceCoeffsSettings)
@@ -265,7 +289,7 @@ class CaseModel:
                 "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.ATMOSPHERE_OUTLET, pressure=0.0),
                 "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
             }
-        elif dtype in ("poiseuille_channel", "venturi_nozzle", "supersonic_wedge"):
+        elif dtype in ("poiseuille_channel", "venturi_nozzle", "supersonic_wedge", "porous_plug_channel"):
             out_type = BoundaryType.WAVE_TRANSMISSIVE if dtype == "supersonic_wedge" else BoundaryType.PRESSURE_OUTLET
             wall_type = BoundaryType.SLIP_WALL if dtype == "supersonic_wedge" else BoundaryType.NO_SLIP_WALL
             u_x = 680.59 if dtype == "supersonic_wedge" else 1.0
@@ -276,6 +300,24 @@ class CaseModel:
                 "topWall": BoundaryCondition(name="topWall", btype=wall_type),
                 "bottomWall": BoundaryCondition(name="bottomWall", btype=wall_type),
                 "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+            }
+        elif dtype == "rotating_mrf_mixer":
+            self.boundaries = {
+                "leftWall": BoundaryCondition(name="leftWall", btype=BoundaryType.NO_SLIP_WALL),
+                "rightWall": BoundaryCondition(name="rightWall", btype=BoundaryType.NO_SLIP_WALL),
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.NO_SLIP_WALL),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+            }
+        elif dtype == "cyclone_swirl_separator":
+            self.boundaries = {
+                "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(8.0, -2.5, 0.0)),
+                "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0),
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.NO_SLIP_WALL),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.SYMMETRY),
             }
         elif dtype == "backward_facing_step":
             self.boundaries = {

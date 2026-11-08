@@ -243,6 +243,9 @@ class PropertyPanel(QWidget):
             ("poiseuille_channel", "Internal Duct: Planar Poiseuille Channel"),
             ("buoyant_cavity", "Natural Convection: Differentially Heated Cavity"),
             ("dam_break_cavity", "Multiphase VOF: Free-Surface Dam Break"),
+            ("porous_plug_channel", "Porous Media (fvOptions): Catalytic Converter / Packed Bed"),
+            ("rotating_mrf_mixer", "Turbomachinery (MRF): 4-Blade Rotating Impeller Vessel"),
+            ("cyclone_swirl_separator", "Industrial Separation: 3D Cyclone Swirl Separator"),
         ]
 
         dtype_combo = QComboBox()
@@ -258,7 +261,7 @@ class PropertyPanel(QWidget):
             geom.domain_type = new_dtype
             self.current_model.sync_boundaries_for_domain()
             self.model_modified.emit()
-            self._build_geometry_panel()
+            self.show_node_properties("geometry", "domain")
 
         dtype_combo.currentIndexChanged.connect(on_dtype_changed)
         topo_form.addRow("Geometry Preset:", dtype_combo)

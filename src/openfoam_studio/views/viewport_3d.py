@@ -68,6 +68,7 @@ class Viewport3D(QWidget):
             "ParaView+ 3D Vortex Cores (Q-Criterion)",
             "ParaView+ Total Pressure (p0) Slice",
             "ParaView+ Pressure Coefficient (Cp) Slice",
+            "ParaView+ 3D Threshold Volume (High-Speed Core)",
         ])
         self.mode_combo.currentIndexChanged.connect(self._on_display_mode_changed)
         toolbar_top.addWidget(self.mode_combo)
@@ -324,6 +325,9 @@ class Viewport3D(QWidget):
         elif index == 16:  # ParaView+ Pressure Coefficient (Cp) Slice
             self._display_synthetic_cfd_results(field="Cp")
 
+        elif index == 17:  # ParaView+ 3D Threshold Volume (High-Speed Core)
+            self._display_paraview_threshold_volume()
+
         if not preserve_camera:
             self.plotter.reset_camera()
         self.plotter.render()
@@ -486,6 +490,48 @@ class Viewport3D(QWidget):
             u_y[fin_zone] = 0.12 * u_in * (1.0 - yn[fin_zone])
             t_field = 295.0 + 55.0 * np.exp(-yy / (0.32 * H)) * (1.0 / (1.0 + np.exp(-12.0 * (xn - 0.22))))
             p_field = 0.5 * rho * (u_in**2) * (1.0 - xn)
+
+        elif dom_type == "porous_plug_channel":
+            # Benchmark 13: Darcy-Forchheimer porous catalyst bed uniformization & steep pressure drop
+            x_p1 = 0.30 * L
+            x_p2 = 0.65 * L
+            in_porous = (xx >= x_p1) & (xx <= x_p2)
+            u_parab = u_in * 6.0 * yn * (1.0 - yn)
+            u_plug = u_in * (1.0 - 0.15 * (2.0 * yn - 1.0) ** 6)
+            u_x = np.where(in_porous, u_plug, u_parab)
+            # Steep Darcy-Forchheimer linear pressure drop inside catalyst bed
+            ramp = np.clip((xx - x_p1) / max(x_p2 - x_p1, 1e-4), 0.0, 1.0)
+            p_field = 1200.0 * (1.0 - ramp) + 50.0 * (1.0 - xn)
+
+        elif dom_type == "rotating_mrf_mixer":
+            # Benchmark 14: MRF 4-blade rotating impeller vessel (Rankine solid-body + free vortex)
+            cx, cy = 0.5 * L, 0.5 * H
+            rx = xx - cx
+            ry = yy - cy
+            rad = np.sqrt(rx**2 + ry**2) + 1e-5
+            r_imp = 0.24 * min(L, H)
+            omega_rads = self.current_model.mrf_rotation.rpm * 2.0 * np.pi / 60.0
+            v_theta = np.where(
+                rad <= r_imp,
+                omega_rads * rad,
+                (omega_rads * (r_imp ** 2) / rad) * np.exp(-(rad - r_imp) / (0.35 * L))
+            )
+            u_x = -v_theta * (ry / rad)
+            u_y = v_theta * (rx / rad)
+            p_field = 0.5 * rho * (v_theta ** 2)
+
+        elif dom_type == "cyclone_swirl_separator":
+            # Benchmark 15: 3D Cyclone swirl separator Rankine vortex + axial reversal
+            cy, cz = 0.5 * H, 0.5 * W
+            ry = yy - cy
+            rz = zz - cz
+            r_swirl = np.sqrt(ry**2 + rz**2) + 1e-5
+            r_core = 0.16 * H
+            v_swirl = u_in * 1.35 * (r_swirl / r_core) / (1.0 + (r_swirl / r_core) ** 2)
+            u_x = u_in * (0.85 - 1.4 * np.exp(-((r_swirl / r_core) ** 2)))
+            u_y = -v_swirl * (rz / r_swirl)
+            u_z = v_swirl * (ry / r_swirl)
+            p_field = 0.5 * rho * (v_swirl ** 2) - 0.35 * rho * (u_in ** 2) * np.exp(-((r_swirl / r_core) ** 2))
 
         else:
             # Benchmark 3: Flow around circular cylinder
@@ -651,6 +697,31 @@ class Viewport3D(QWidget):
             return
         if "obstacle" in self.patch_meshes:
             self.plotter.add_mesh(self.patch_meshes["obstacle"], color="#FFD54F", opacity=0.92)
+        self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
+
+    def _display_paraview_threshold_volume(self):
+        """Render ParaView+ 3D Threshold Volume isolating cells above the slider velocity threshold."""
+        vol = self._build_3d_solution_volume()
+        vmin, vmax = vol.get_data_range("Velocity [m/s]")
+        frac = self.slice_slider.value() / 100.0
+        v_thresh = vmin + frac * 0.85 * max(vmax - vmin, 1e-4)
+        thresh_vol = vol.threshold(value=v_thresh, scalars="Velocity [m/s]")
+        cmap = self._resolve_colormap("turbo")
+        if thresh_vol.n_cells > 0:
+            self.plotter.add_mesh(
+                thresh_vol,
+                scalars="Velocity [m/s]",
+                cmap=cmap,
+                opacity=0.88,
+                show_edges=self.chk_edges.isChecked(),
+                show_scalar_bar=True,
+                scalar_bar_args={"title": f"3D Threshold Volume (|U| >= {v_thresh:.2f} m/s)"},
+            )
+        else:
+            self._display_synthetic_cfd_results(field="U")
+            return
+        if "obstacle" in self.patch_meshes:
+            self.plotter.add_mesh(self.patch_meshes["obstacle"], color="#FFD54F", opacity=0.9)
         self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
 
     def _display_paraview_vector_glyphs(self):

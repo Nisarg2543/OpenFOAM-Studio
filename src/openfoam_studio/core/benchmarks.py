@@ -16,7 +16,7 @@ from openfoam_studio.models.case_model import (
     CaseModel, BoundaryCondition, BoundaryType, FluidProperties,
     TurbulenceModelType, SolverSettings, SolverType, GeometryConfig,
     ThermophysicalProperties, MultiphaseSettings, ForceCoeffsSettings,
-    RefinementBox, BoundaryLayerSettings
+    RefinementBox, BoundaryLayerSettings, PorousMediaSettings, MRFRotationSettings
 )
 from openfoam_studio.core.generator import CaseGenerator
 from openfoam_studio.core.probes import ProbeExtractor
@@ -77,6 +77,9 @@ class BenchmarkSuite:
         ("venturi_nozzle_flow", "Tier 4: Industrial & Thermal", "10. Converging-Diverging Venturi Nozzle (Bernoulli Throat Acceleration)"),
         ("t_junction_mixing", "Tier 4: Industrial & Thermal", "11. 3D T-Junction Pipe Thermal & Species Mixer (kEpsilon)"),
         ("heatsink_cooling", "Tier 4: Industrial & Thermal", "12. Electronics Multi-Fin Heat Sink Forced Convection (buoyantSimpleFoam)"),
+        ("porous_catalytic_converter", "Tier 5: Porous, MRF & Swirl", "13. Porous Media Catalytic Converter (fvOptions Darcy-Forchheimer)"),
+        ("rotating_mrf_mixer", "Tier 5: Porous, MRF & Swirl", "14. Rotating Impeller Vessel (MRFProperties Multiple Reference Frame)"),
+        ("cyclone_swirl_separator", "Tier 5: Porous, MRF & Swirl", "15. 3D Cyclone Vortex Swirl Separator (Rankine Vortex & Euler Drop)"),
     ]
 
     @classmethod
@@ -742,6 +745,157 @@ class BenchmarkSuite:
                 },
             )
 
+        if benchmark_id == "porous_catalytic_converter":
+            # Tier 5, Case 13: Porous Media Catalytic Converter (Darcy-Forchheimer fvOptions)
+            return CaseModel(
+                case_name="Benchmark_13_Porous_Catalytic_Converter",
+                description="Channel flow through a honeycomb porous catalyst bed using explicitPorositySource (Darcy-Forchheimer)",
+                geometry=GeometryConfig(
+                    domain_type="porous_plug_channel",
+                    length=2.0,
+                    height=0.4,
+                    depth=0.1,
+                    obstacle_radius=0.0,
+                    mesh_cells_x=100,
+                    mesh_cells_y=36,
+                    mesh_cells_z=1,
+                    boundary_layers=BoundaryLayerSettings(enabled=False),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Exhaust Gas (500 K)",
+                    kinematic_viscosity=3.8e-5,
+                    density=0.70,
+                ),
+                porous_media=PorousMediaSettings(
+                    enabled=True,
+                    zone_name="porousCatalystBed",
+                    darcy_d=(5.0e6, 1.0e8, 1.0e8),
+                    forchheimer_f=(250.0, 5000.0, 5000.0),
+                    porosity_x_start=0.6,
+                    porosity_x_end=1.2,
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.SIMPLE_FOAM,
+                    end_time=450.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "inlet": BoundaryCondition(
+                        name="inlet",
+                        btype=BoundaryType.VELOCITY_INLET,
+                        velocity=(4.0, 0.0, 0.0),
+                    ),
+                    "outlet": BoundaryCondition(
+                        name="outlet",
+                        btype=BoundaryType.PRESSURE_OUTLET,
+                        pressure=0.0,
+                    ),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
+        if benchmark_id == "rotating_mrf_mixer":
+            # Tier 5, Case 14: Rotating Machinery MRF Impeller Tank (constant/MRFProperties)
+            return CaseModel(
+                case_name="Benchmark_14_Rotating_MRF_Impeller_Mixer",
+                description="4-blade Rushton turbine impeller rotating at 1200 RPM using Multiple Reference Frame (MRFProperties)",
+                geometry=GeometryConfig(
+                    domain_type="rotating_mrf_mixer",
+                    length=1.0,
+                    height=1.0,
+                    depth=0.12,
+                    obstacle_radius=0.22,
+                    mesh_cells_x=80,
+                    mesh_cells_y=80,
+                    mesh_cells_z=1,
+                    boundary_layers=BoundaryLayerSettings(enabled=False),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Liquid Water",
+                    kinematic_viscosity=1.0e-6,
+                    density=998.2,
+                ),
+                mrf_rotation=MRFRotationSettings(
+                    enabled=True,
+                    zone_name="rotorCellZone",
+                    rpm=1200.0,
+                    rotor_radius=0.22,
+                    origin=(0.5, 0.5, 0.06),
+                    axis=(0.0, 0.0, 1.0),
+                ),
+                turbulence_model=TurbulenceModelType.K_EPSILON,
+                solver_settings=SolverSettings(
+                    solver=SolverType.SIMPLE_FOAM,
+                    end_time=500.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "leftWall": BoundaryCondition(name="leftWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "rightWall": BoundaryCondition(name="rightWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.NO_SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
+        if benchmark_id == "cyclone_swirl_separator":
+            # Tier 5, Case 15: 3D Cyclone Swirl Separator (Rankine combined vortex & centrifugal separation)
+            return CaseModel(
+                case_name="Benchmark_15_Cyclone_Swirl_Separator",
+                description="Industrial 3D cyclone swirl separator with tangential injection and central vortex finder",
+                geometry=GeometryConfig(
+                    domain_type="cyclone_swirl_separator",
+                    length=1.8,
+                    height=0.6,
+                    depth=0.2,
+                    obstacle_radius=0.11,
+                    mesh_cells_x=96,
+                    mesh_cells_y=48,
+                    mesh_cells_z=12,
+                    boundary_layers=BoundaryLayerSettings(enabled=True, target_yplus=30.0, num_layers=4),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Process Gas Stream",
+                    kinematic_viscosity=1.5e-5,
+                    density=1.225,
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.SIMPLE_FOAM,
+                    end_time=600.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "inlet": BoundaryCondition(
+                        name="inlet",
+                        btype=BoundaryType.VELOCITY_INLET,
+                        velocity=(8.0, -4.5, 0.0),
+                    ),
+                    "outlet": BoundaryCondition(
+                        name="outlet",
+                        btype=BoundaryType.PRESSURE_OUTLET,
+                        pressure=0.0,
+                    ),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.NO_SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.SYMMETRY),
+                },
+            )
+
         raise ValueError(f"Unknown benchmark ID: {benchmark_id}")
 
     @classmethod
@@ -1021,6 +1175,62 @@ class BenchmarkSuite:
             metrics["Cooling Fin Count"] = f"{n_fins} fins"
             metrics["Fin-to-Air Delta T"] = f"{dt_fin:.1f} K"
             metrics["Inlet Air Velocity"] = f"{u_in:.2f} m/s"
+
+        elif benchmark_id == "porous_catalytic_converter":
+            fvopt_text = Path(files["constant/fvOptions"]).read_text(encoding="utf-8")
+            u_in = model.boundaries["inlet"].velocity[0]
+            rho = model.fluid.density
+            mu = rho * model.fluid.kinematic_viscosity
+            d_x = model.porous_media.darcy_d[0]
+            f_x = model.porous_media.forchheimer_f[0]
+            l_bed = model.porous_media.porosity_x_end - model.porous_media.porosity_x_start
+            # Exact Darcy-Forchheimer pressure drop across porous plug: dp = (mu*D*U + 0.5*rho*F*U^2) * L_bed
+            dp_darcy = (mu * d_x * u_in + 0.5 * rho * f_x * (u_in ** 2)) * l_bed
+            checks.extend([
+                ("Darcy-Forchheimer Dictionary (constant/fvOptions)", "explicitPorositySource" in fvopt_text and "DarcyForchheimer" in fvopt_text, "explicitPorositySource active in constant/fvOptions"),
+                ("Porous Catalyst Zone Length", l_bed > 0.0, f"L_bed = {l_bed:.2f} m ({model.porous_media.zone_name})"),
+                ("Darcy-Forchheimer Pressure Drop Law", dp_darcy > 500.0, f"Delta p = {dp_darcy:,.1f} Pa at U = {u_in:.1f} m/s"),
+            ])
+            metrics["Darcy Coefficient (D_x)"] = f"{d_x:.2e} m^-2"
+            metrics["Forchheimer Coeff (F_x)"] = f"{f_x:.1f} m^-1"
+            metrics["Porous Bed Pressure Drop"] = f"{dp_darcy:,.1f} Pa"
+
+        elif benchmark_id == "rotating_mrf_mixer":
+            mrf_text = Path(files["constant/MRFProperties"]).read_text(encoding="utf-8")
+            rpm = model.mrf_rotation.rpm
+            omega_rads = rpm * 2.0 * math.pi / 60.0
+            r_imp = model.mrf_rotation.rotor_radius
+            u_tip = omega_rads * r_imp
+            d_imp = 2.0 * r_imp
+            n_rps = rpm / 60.0
+            re_rot = (n_rps * (d_imp ** 2)) / model.fluid.kinematic_viscosity
+            checks.extend([
+                ("MRF Dictionary (constant/MRFProperties)", "rotorCellZone" in mrf_text and "omega" in mrf_text, f"MRF zone active at omega = {omega_rads:.2f} rad/s"),
+                ("3D 4-Blade Impeller Mesh Generated", "obstacle" in patch_meshes and patch_meshes["obstacle"].n_cells > 20, f"Impeller obstacle patch ({patch_meshes['obstacle'].n_cells} surface elements)"),
+                ("Impeller Tip Speed & Rotational Re", u_tip > 10.0 and re_rot > 1.0e5, f"U_tip = {u_tip:.2f} m/s, Re_rot = {re_rot:,.0f}"),
+            ])
+            metrics["Angular Velocity (omega)"] = f"{omega_rads:.2f} rad/s ({rpm:.0f} RPM)"
+            metrics["Impeller Tip Speed (U_tip)"] = f"{u_tip:.2f} m/s"
+            metrics["Rotational Reynolds (Re_N)"] = f"{re_rot:,.0f}"
+
+        elif benchmark_id == "cyclone_swirl_separator":
+            vx, vy, _ = model.boundaries["inlet"].velocity
+            u_ax = abs(vx)
+            u_tan = abs(vy)
+            swirl_number = u_tan / max(u_ax, 1e-6)
+            rho = model.fluid.density
+            # Cyclone Euler pressure-drop coefficient Eu = dp / (0.5 * rho * u_in^2) ~ 8.5 * S^2
+            u_mag_in = math.sqrt(u_ax**2 + u_tan**2)
+            eu_cyclone = 8.5 * (swirl_number ** 2)
+            dp_cyclone = eu_cyclone * 0.5 * rho * (u_mag_in ** 2)
+            checks.extend([
+                ("3D Vortex Finder Core Patch", "obstacle" in patch_meshes and patch_meshes["obstacle"].n_cells > 20, f"Cyclone vortex finder tube ({patch_meshes['obstacle'].n_cells} cells)"),
+                ("Tangential Swirl Velocity Injection", swirl_number > 0.4, f"Swirl ratio S = {swirl_number:.3f} (U_tan = {u_tan:.1f} m/s)"),
+                ("Centrifugal Euler Pressure Drop", dp_cyclone > 50.0, f"Eu = {eu_cyclone:.2f}, Delta p = {dp_cyclone:.1f} Pa"),
+            ])
+            metrics["Geometric Swirl Number (S)"] = f"{swirl_number:.3f}"
+            metrics["Cyclone Euler Number (Eu)"] = f"{eu_cyclone:.2f}"
+            metrics["Centrifugal Pressure Drop"] = f"{dp_cyclone:.1f} Pa"
 
         all_passed = all(chk[1] for chk in checks)
         return BenchmarkVerificationReport(

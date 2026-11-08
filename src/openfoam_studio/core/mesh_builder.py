@@ -90,6 +90,29 @@ class MeshBuilder:
         return combined
 
     @staticmethod
+    def _build_mrf_impeller_mesh(L: float, H: float, depth: float) -> pv.PolyData:
+        """Construct a 3D 4-blade rotating impeller hub and blades for MRF mixing."""
+        cx, cy = 0.5 * L, 0.5 * H
+        r_blade = min(L, H) * 0.24
+        thick = min(L, H) * 0.035
+        hub = pv.Cylinder(center=(cx, cy, depth * 0.5), direction=(0, 0, 1), radius=r_blade * 0.3, height=depth, resolution=24).triangulate()
+        b_horiz = pv.Box(bounds=(cx - r_blade, cx + r_blade, cy - thick, cy + thick, 0.0, depth)).extract_surface(algorithm="dataset_surface").triangulate()
+        b_vert = pv.Box(bounds=(cx - thick, cx + thick, cy - r_blade, cy + r_blade, 0.0, depth)).extract_surface(algorithm="dataset_surface").triangulate()
+        return hub.merge(b_horiz).merge(b_vert)
+
+    @staticmethod
+    def _build_cyclone_vortex_finder(L: float, H: float, depth: float) -> pv.PolyData:
+        """Construct a 3D internal vortex-finder core and conical separator baffle."""
+        vortex_tube = pv.Cylinder(
+            center=(0.32 * L, 0.5 * H, depth * 0.5),
+            direction=(1, 0, 0),
+            radius=0.18 * H,
+            height=0.45 * L,
+            resolution=28,
+        ).triangulate()
+        return vortex_tube
+
+    @staticmethod
     def build_channel_with_obstacle(config: GeometryConfig) -> Tuple[pv.PolyData, Dict[str, pv.PolyData]]:
         """Generate a 3D channel with a cylinder obstacle and return the domain & patch meshes.
         
@@ -242,6 +265,34 @@ class MeshBuilder:
                 "outlet": right_or_outlet,
                 "bottomWall": wedge_bot,
                 "topWall": top,
+                "frontAndBack": front_and_back,
+            }
+        elif config.domain_type == "porous_plug_channel":
+            patch_meshes = {
+                "inlet": left_or_inlet,
+                "outlet": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "frontAndBack": front_and_back,
+            }
+        elif config.domain_type == "rotating_mrf_mixer":
+            impeller = MeshBuilder._build_mrf_impeller_mesh(L=L, H=H, depth=W)
+            patch_meshes = {
+                "leftWall": left_or_inlet,
+                "rightWall": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "obstacle": impeller,
+                "frontAndBack": front_and_back,
+            }
+        elif config.domain_type == "cyclone_swirl_separator":
+            vortex_finder = MeshBuilder._build_cyclone_vortex_finder(L=L, H=H, depth=W)
+            patch_meshes = {
+                "inlet": left_or_inlet,
+                "outlet": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "obstacle": vortex_finder,
                 "frontAndBack": front_and_back,
             }
         elif config.domain_type == "poiseuille_channel" or r <= 0.0:
