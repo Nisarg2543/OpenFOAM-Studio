@@ -130,6 +130,10 @@ class TestGUIWidgets(unittest.TestCase):
         win.action_paraview_surface_integrals()
         self.assertIn("ParaView+ Surface Patch Integrals", win.diagnostics_view.toPlainText())
 
+        # Test Parametric Design Sweep (DoE) in docked panel
+        win.action_run_parametric_sweep()
+        self.assertIn("5-Point Parametric Design Table", win.diagnostics_view.toPlainText())
+
 
 if __name__ == "__main__":
     unittest.main()

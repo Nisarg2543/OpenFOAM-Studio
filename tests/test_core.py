@@ -24,6 +24,7 @@ from openfoam_studio.core.compressible import CompressibleCalculator
 from openfoam_studio.core.benchmarks import BenchmarkSuite
 from openfoam_studio.core.foam_reader import OpenFOAMCaseReader
 from openfoam_studio.core.post_processor import PostProcessingEngine
+from openfoam_studio.core.parametric_sweep import ParametricSweepRunner
 
 
 class TestOpenFOAMStudioCore(unittest.TestCase):
@@ -381,6 +382,18 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
         self.assertIn("Total Pressure p0 [Pa]", grid.point_data)
         self.assertIn("Pressure Coefficient Cp [-]", grid.point_data)
         self.assertIn("Q-Criterion [1/s^2]", grid.point_data)
+
+    def test_parametric_design_sweep(self):
+        airfoil_model = BenchmarkSuite.create_benchmark_model("naca0012_airfoil")
+        rep_aoa = ParametricSweepRunner.run_sweep_for_model(airfoil_model)
+        self.assertEqual(len(rep_aoa.points), 5)
+        self.assertGreater(rep_aoa.points[2].lift_coeff_cl, 0.5)
+        self.assertGreater(rep_aoa.points[2].lift_to_drag_ratio, 10.0)
+
+        venturi_model = BenchmarkSuite.create_benchmark_model("venturi_nozzle_flow")
+        rep_vent = ParametricSweepRunner.run_sweep_for_model(venturi_model)
+        self.assertEqual(len(rep_vent.points), 5)
+        self.assertGreater(rep_vent.points[0].peak_velocity_ms, rep_vent.points[-1].peak_velocity_ms)
 
 
 if __name__ == "__main__":

@@ -31,6 +31,7 @@ from openfoam_studio.core.compressible import CompressibleCalculator
 from openfoam_studio.core.benchmarks import BenchmarkSuite
 from openfoam_studio.core.foam_reader import OpenFOAMCaseReader
 from openfoam_studio.core.post_processor import PostProcessingEngine
+from openfoam_studio.core.parametric_sweep import ParametricSweepRunner
 
 
 class MainWindow(QMainWindow):
@@ -209,6 +210,10 @@ class MainWindow(QMainWindow):
         btn_diag_integrals.clicked.connect(self.action_paraview_surface_integrals)
         diag_toolbar.addWidget(btn_diag_integrals)
 
+        btn_diag_sweep = QPushButton("Parametric Design Sweep (DoE)")
+        btn_diag_sweep.clicked.connect(self.action_run_parametric_sweep)
+        diag_toolbar.addWidget(btn_diag_sweep)
+
         btn_diag_bench = QPushButton("Verify All 15 CFD Benchmarks")
         btn_diag_bench.clicked.connect(self.action_verify_all_benchmarks)
         diag_toolbar.addWidget(btn_diag_bench)
@@ -351,6 +356,10 @@ class MainWindow(QMainWindow):
         act_integrals = QAction("&ParaView+ Surface & Volume Integrals...", self)
         act_integrals.triggered.connect(self.action_paraview_surface_integrals)
         solver_menu.addAction(act_integrals)
+
+        act_sweep = QAction("Run &Parametric Design Sweep (DoE)...", self)
+        act_sweep.triggered.connect(self.action_run_parametric_sweep)
+        solver_menu.addAction(act_sweep)
 
         # --- Benchmarks Menu ---
         bench_menu = menu_bar.addMenu("&Benchmarks")
@@ -601,6 +610,28 @@ class MainWindow(QMainWindow):
         self.status_bar.showMessage(
             f"ParaView+ Integrals: U_max = {rep.max_velocity_ms:.2f} m/s, Δp0 = {rep.total_pressure_drop_pa:.2f} Pa"
         )
+
+    def action_run_parametric_sweep(self):
+        """Run a 5-point Design of Experiments (DoE) parametric study and render results in docked panel."""
+        rep = ParametricSweepRunner.run_sweep_for_model(self.case_model)
+        rows = "".join(
+            f"• <b>Point #{pt.index}</b> ({rep.parameter_name} = <b>{pt.parameter_value:.2f} {rep.parameter_unit}</b>): "
+            f"Re = {pt.reynolds_number:,.0f}, "
+            f"|U|<sub>max</sub> = {pt.peak_velocity_ms:.2f} m/s, "
+            f"Δp = {pt.pressure_drop_pa:,.2f} Pa, "
+            f"C<sub>L</sub> = {pt.lift_coeff_cl:.3f}, "
+            f"C<sub>D</sub> = {pt.drag_coeff_cd:.4f}, "
+            f"L/D = {pt.lift_to_drag_ratio:.2f}<br>"
+            for pt in rep.points
+        )
+        html = (
+            f"<b>{rep.sweep_title}</b><br>"
+            f"<b>Case:</b> {rep.case_name} &nbsp;|&nbsp; <b>Topology:</b> {rep.domain_type}<br>"
+            f"<b>Summary:</b> <span style='color:#00E676;'><b>{rep.optimal_point_summary}</b></span><br><br>"
+            f"<b>5-Point Parametric Design Table:</b><br>{rows}"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(f"Parametric Sweep Completed: {rep.optimal_point_summary}")
 
     def action_generate_case(self):
         """Export case directory structure."""
