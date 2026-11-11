@@ -361,6 +361,10 @@ class MainWindow(QMainWindow):
         act_sweep.triggered.connect(self.action_run_parametric_sweep)
         solver_menu.addAction(act_sweep)
 
+        act_dossier = QAction("Generate &Engineering Dossier Report (.md)...", self)
+        act_dossier.triggered.connect(self.action_generate_engineering_dossier)
+        solver_menu.addAction(act_dossier)
+
         # --- Benchmarks Menu ---
         bench_menu = menu_bar.addMenu("&Benchmarks")
         for b_id, b_tier, b_title in BenchmarkSuite.BENCHMARK_LIST:
@@ -369,7 +373,7 @@ class MainWindow(QMainWindow):
             bench_menu.addAction(act_b)
 
         bench_menu.addSeparator()
-        act_verify_all = QAction("Verify &All 18 Canonical CFD Benchmarks...", self)
+        act_verify_all = QAction("Verify &All 21 Canonical CFD Benchmarks...", self)
         act_verify_all.triggered.connect(self.action_verify_all_benchmarks)
         bench_menu.addAction(act_verify_all)
 
@@ -632,6 +636,25 @@ class MainWindow(QMainWindow):
         )
         self._show_docked_diagnostics(html)
         self.status_bar.showMessage(f"Parametric Sweep Completed: {rep.optimal_point_summary}")
+
+    def action_generate_engineering_dossier(self):
+        """Compile and save a Markdown engineering dossier with ParaView+ integrals into workspace_case/."""
+        vol = self.viewport._build_3d_solution_volume()
+        report = PostProcessingEngine.evaluate_report(vol, self.viewport.patch_meshes, self.case_model)
+        md_text = PostProcessingEngine.format_markdown_dossier(report, self.case_model)
+        dossier_path = self.case_output_dir / f"{self.case_model.case_name}_Dossier.md"
+        self.case_output_dir.mkdir(parents=True, exist_ok=True)
+        dossier_path.write_text(md_text, encoding="utf-8")
+        html = (
+            f"<b>Engineering Dossier Generated & Saved</b><br>"
+            f"• <b>Output File:</b> <code>{dossier_path}</code><br>"
+            f"• <b>Case:</b> {report.case_name} ({report.solver})<br>"
+            f"• <b>Peak Velocity:</b> {report.max_velocity_ms:.3f} m/s &nbsp;|&nbsp; "
+            f"<b>Total Pressure Drop:</b> {report.total_pressure_drop_pa:.2f} Pa<br><br>"
+            f"<pre style='color:#CFD8DC; font-size:11px;'>{md_text}</pre>"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(f"Saved Engineering Dossier to {dossier_path.name}")
 
     def action_generate_case(self):
         """Export case directory structure."""

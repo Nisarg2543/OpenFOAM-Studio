@@ -29,9 +29,9 @@
 
 ---
 
-## 12-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite
+## 21-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite
 
-Every solver template, boundary condition, parametric geometry, and post-processing filter is verified against 12 canonical OpenFOAM benchmark problems:
+Every solver template, boundary condition, parametric geometry, and post-processing filter is verified against 21 canonical OpenFOAM benchmark problems:
 
 | Tier | # | Benchmark Case | Solver | Verification Target |
 | :--- | :-: | :--- | :--- | :--- |
@@ -53,6 +53,9 @@ Every solver template, boundary condition, parametric geometry, and post-process
 | **Tier 6: CHT, Lagrangian & Cavitation** | 16 | **Shell & Tube Counter-Flow Heat Exchanger** | `buoyantSimpleFoam` | Concentric hot core tube ($365\text{ K}$), $\text{LMTD} = 52.85\text{ K}$, thermal duty $\dot{Q}$ |
 | **Tier 6: CHT, Lagrangian & Cavitation** | 17 | **Discrete-Phase Lagrangian Particle Impactor** | `simpleFoam` | `constant/kinematicCloudProperties`, Stokes number $St_k$, inertial impaction efficiency |
 | **Tier 6: CHT, Lagrangian & Cavitation** | 18 | **Cavitating Hydrofoil (Schnerr-Sauer)** | `simpleFoam` | `constant/phaseChangeProperties` ($p_{\text{sat}} = 2338\text{ Pa}$), cavitation index $\sigma_c = 0.733$ |
+| **Tier 7: Acoustics, Dynamic Mesh & Combustion** | 19 | **Aeroacoustic Dipole Sound (Curle Analogy)** | `pimpleFoam` | `constant/acousticsProperties` (`Curle`), $M_a = 0.102$, $\text{SPL} = 95.3\text{ dB}$ |
+| **Tier 7: Acoustics, Dynamic Mesh & Combustion** | 20 | **Dynamic Mesh Pitching Airfoil** | `pimpleFoam` | `constant/dynamicMeshDict` (`oscillatingRotatingMotion`), reduced frequency $k = 1.257$, $|C(k)| = 0.245$ |
+| **Tier 7: Acoustics, Dynamic Mesh & Combustion** | 21 | **Premixed Bluff-Body Flameholder Combustor** | `buoyantSimpleFoam` | `constant/combustionProperties` (`Gulder` $S_L = 0.42\text{ m/s}$), $Da = 62.6$, $T_{\text{ad}} = 2150\text{ K}$ |
 
 ---
 

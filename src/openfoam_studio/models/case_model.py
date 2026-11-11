@@ -230,6 +230,37 @@ class CavitationSettings:
 
 
 @dataclass
+class AcousticsSettings:
+    """Curle / Ffowcs Williams-Hawkings aeroacoustic dipole settings."""
+    enabled: bool = False
+    speed_of_sound_c0: float = 343.0        # Speed of sound in air [m/s]
+    ref_pressure_p0: float = 2.0e-5         # Hearing threshold reference pressure [Pa]
+    observer_distance_r: float = 1.0        # Far-field microphone distance [m]
+
+
+@dataclass
+class DynamicMeshSettings:
+    """Dynamic mesh solid-body oscillating / pitching motion settings (constant/dynamicMeshDict)."""
+    enabled: bool = False
+    motion_type: str = "oscillatingRotatingMotion"
+    cell_zone: str = "pitchingFoilZone"
+    origin: Tuple[float, float, float] = (0.4, 0.4, 0.05)
+    amplitude_deg: Tuple[float, float, float] = (0.0, 0.0, 15.0)
+    omega_rad_s: float = 62.8318            # 10 Hz angular frequency [rad/s]
+
+
+@dataclass
+class CombustionSettings:
+    """Turbulent premixed flameholder combustion settings (constant/combustionProperties)."""
+    enabled: bool = False
+    fuel_name: str = "CH4"
+    equivalence_ratio_phi: float = 1.0
+    laminar_flame_speed_sl: float = 0.42    # Stoichiometric methane-air S_L [m/s]
+    unburnt_temp_tu: float = 300.0          # Unburnt reactant temperature [K]
+    adiabatic_flame_temp_tad: float = 2150.0 # Adiabatic flame temperature [K]
+
+
+@dataclass
 class CaseModel:
     """Master model representing the whole CFD study."""
     case_name: str = "Cavity_Or_Channel_Study"
@@ -242,6 +273,9 @@ class CaseModel:
     mrf_rotation: MRFRotationSettings = field(default_factory=MRFRotationSettings)
     lagrangian_cloud: LagrangianCloudSettings = field(default_factory=LagrangianCloudSettings)
     cavitation: CavitationSettings = field(default_factory=CavitationSettings)
+    acoustics: AcousticsSettings = field(default_factory=AcousticsSettings)
+    dynamic_mesh: DynamicMeshSettings = field(default_factory=DynamicMeshSettings)
+    combustion: CombustionSettings = field(default_factory=CombustionSettings)
     turbulence_model: TurbulenceModelType = TurbulenceModelType.K_OMEGA_SST
     solver_settings: SolverSettings = field(default_factory=SolverSettings)
     force_coeffs: ForceCoeffsSettings = field(default_factory=ForceCoeffsSettings)
@@ -379,15 +413,25 @@ class CaseModel:
                 "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.ISOTHERMAL_WALL, temperature=365.0),
                 "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.SYMMETRY),
             }
-        elif dtype in ("lagrangian_particle_channel", "cavitating_hydrofoil"):
-            u_in = 12.0 if dtype == "cavitating_hydrofoil" else 5.0
+        elif dtype in ("lagrangian_particle_channel", "cavitating_hydrofoil", "acoustic_prism_channel", "dynamic_pitching_foil"):
+            u_in = 12.0 if dtype == "cavitating_hydrofoil" else (35.0 if dtype == "acoustic_prism_channel" else (10.0 if dtype == "dynamic_pitching_foil" else 5.0))
             p_out = 55000.0 if dtype == "cavitating_hydrofoil" else 0.0
+            wall_bc = BoundaryType.SLIP_WALL if dtype in ("cavitating_hydrofoil", "dynamic_pitching_foil") else BoundaryType.NO_SLIP_WALL
             self.boundaries = {
                 "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(u_in, 0.0, 0.0), pressure=p_out),
                 "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=p_out),
-                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.SLIP_WALL if dtype == "cavitating_hydrofoil" else BoundaryType.NO_SLIP_WALL),
-                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.SLIP_WALL if dtype == "cavitating_hydrofoil" else BoundaryType.NO_SLIP_WALL),
+                "topWall": BoundaryCondition(name="topWall", btype=wall_bc),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=wall_bc),
                 "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.NO_SLIP_WALL),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+            }
+        elif dtype == "flameholder_combustor":
+            self.boundaries = {
+                "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(15.0, 0.0, 0.0), temperature=300.0),
+                "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0, temperature=300.0),
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.ADIABATIC_WALL, temperature=300.0),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.ADIABATIC_WALL, temperature=300.0),
+                "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.ISOTHERMAL_WALL, temperature=2150.0),
                 "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
             }
         else:

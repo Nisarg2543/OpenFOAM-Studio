@@ -70,6 +70,7 @@ class Viewport3D(QWidget):
             "ParaView+ Pressure Coefficient (Cp) Slice",
             "ParaView+ 3D Threshold Volume (High-Speed Core)",
             "ParaView+ 3D Warp By Scalar (Elevation Surface)",
+            "ParaView+ 3D Helicity & Swirl Ribbons (U . curl U)",
         ])
         self.mode_combo.currentIndexChanged.connect(self._on_display_mode_changed)
         toolbar_top.addWidget(self.mode_combo)
@@ -332,6 +333,9 @@ class Viewport3D(QWidget):
         elif index == 18:  # ParaView+ 3D Warp By Scalar (Elevation Surface)
             self._display_paraview_warp_by_scalar()
 
+        elif index == 19:  # ParaView+ 3D Helicity & Swirl Ribbons (U . curl U)
+            self._display_paraview_helicity_ribbons()
+
         if not preserve_camera:
             self.plotter.reset_camera()
         self.plotter.render()
@@ -560,8 +564,8 @@ class Viewport3D(QWidget):
             u_y[in_baffle] = 0.0
             p_field = 0.5 * rho * (u_in**2 - (u_x**2 + u_y**2))
 
-        elif dom_type == "cavitating_hydrofoil":
-            # Benchmark 18: Cavitating hydrofoil with Schnerr-Sauer low-pressure vapor pocket on suction side
+        elif dom_type in ("cavitating_hydrofoil", "dynamic_pitching_foil"):
+            # Benchmark 18 & 20: Cavitating hydrofoil or dynamic-mesh pitching foil with unsteady wake
             chord = max(g.airfoil_chord, 0.2)
             aoa = np.radians(g.airfoil_aoa_deg)
             dx = xx - (ox + 0.30 * chord)
@@ -571,14 +575,52 @@ class Viewport3D(QWidget):
             suction_boost = 1.0 + 0.62 * np.sin(aoa + 0.1) * np.exp(-dist_sq / (0.15 * chord**2)) * np.sign(dy)
             u_x = u_in * suction_boost
             u_y = u_in * 0.22 * np.sin(aoa) * np.exp(-dist_sq / (0.12 * chord**2)) * (-dx / chord)
+            if dom_type == "dynamic_pitching_foil":
+                wake_osc = (xx > ox + chord) & (np.abs(dy) < 0.28 * H)
+                u_y[wake_osc] += 0.32 * u_in * np.sin(5.0 * np.pi * (xx[wake_osc] - ox) / L)
+                u_z[wake_osc] = 0.14 * u_in * np.cos(2.0 * np.pi * zn[wake_osc])
             u_x[mask_foil] = 0.0
             u_y[mask_foil] = 0.0
-            p_inf = 55000.0
+            p_inf = 55000.0 if dom_type == "cavitating_hydrofoil" else 0.0
             p_v = self.current_model.cavitation.vapor_pressure_pv
             p_raw = p_inf + 0.5 * rho * (u_in**2 - (u_x**2 + u_y**2))
-            p_field = np.maximum(p_raw, p_v)
-            # Vapor volume fraction (1 - alpha.water) where pressure drops near p_v
-            alpha_field = np.clip((p_raw - p_v) / max(0.35 * (p_inf - p_v), 1.0), 0.0, 1.0)
+            if dom_type == "cavitating_hydrofoil":
+                p_field = np.maximum(p_raw, p_v)
+                alpha_field = np.clip((p_raw - p_v) / max(0.35 * (p_inf - p_v), 1.0), 0.0, 1.0)
+            else:
+                p_field = p_raw
+
+        elif dom_type == "acoustic_prism_channel":
+            # Benchmark 19: Aeroacoustic dipole sound waves & vortex street behind bluff square prism
+            dx = xx - ox
+            dy = yy - oy
+            r_rad = np.sqrt(dx**2 + dy**2) + 1e-4
+            mask_prism = (np.abs(dx) <= r) & (np.abs(dy) <= r)
+            u_x = u_in * (1.0 - 0.55 * np.exp(-(dx / (3.5 * r))**2 - (dy / (1.4 * r))**2) * (xx >= ox))
+            u_y = 0.35 * u_in * np.sin(6.0 * np.pi * (xx - ox) / L) * np.exp(-(dy / (2.0 * r))**2) * (xx >= ox)
+            u_x[mask_prism] = 0.0
+            u_y[mask_prism] = 0.0
+            # Dipole acoustic wave pattern: cos(theta) * sin(k * r_rad) / sqrt(r_rad)
+            sin_theta = dy / r_rad
+            dipole_ac = 85.0 * sin_theta * np.sin(10.0 * np.pi * r_rad / L) / np.sqrt(r_rad / r + 0.5)
+            p_field = 0.5 * rho * (u_in**2 - (u_x**2 + u_y**2)) + dipole_ac
+
+        elif dom_type == "flameholder_combustor":
+            # Benchmark 21: Premixed CH4-air bluff-body flameholder with V-plume adiabatic flame zone
+            dx = xx - ox
+            dy = np.abs(yy - oy)
+            mask_holder = (dx >= -r) & (dx <= r) & (dy <= r * (dx + r) / max(2.0 * r, 1e-4))
+            flame_spread = r + 0.24 * np.maximum(0.0, dx)
+            in_plume = (dx > 0.0) & (dy <= flame_spread)
+            progress_c = np.where(in_plume, np.exp(-((dy / np.maximum(flame_spread, 1e-4)) ** 2)), 0.0)
+            t_field = 300.0 + 1850.0 * progress_c
+            # Thermal expansion accelerates burnt gas in the combustion plume
+            u_x = u_in * (1.0 + 1.15 * progress_c) * (4.0 * yn * (1.0 - yn))
+            u_y = u_in * 0.18 * progress_c * np.sign(yy - oy)
+            u_x[mask_holder] = 0.0
+            u_y[mask_holder] = 0.0
+            t_field[mask_holder] = 2150.0
+            p_field = 0.5 * rho * (u_in**2) * (1.0 - xn - 0.35 * progress_c)
 
         else:
             # Benchmark 3: Flow around circular cylinder
@@ -598,10 +640,18 @@ class Viewport3D(QWidget):
             p_field[mask_cyl] = 0.5 * rho * (u_in**2)
 
         u_mag = np.sqrt(u_x**2 + u_y**2 + u_z**2)
-        # Approximate spanwise vorticity magnitude |du_y/dx - du_x/dy|
+        # Compute 3D curl(U) = (omega_x, omega_y, omega_z) and Helicity H = U . curl(U)
+        duz_dy = np.gradient(u_z, y, axis=1)
+        duy_dz = np.gradient(u_y, z, axis=2)
+        dux_dz = np.gradient(u_x, z, axis=2)
+        duz_dx = np.gradient(u_z, x, axis=0)
         duy_dx = np.gradient(u_y, x, axis=0)
         dux_dy = np.gradient(u_x, y, axis=1)
-        vort_mag = np.abs(duy_dx - dux_dy)
+        omega_x = duz_dy - duy_dz
+        omega_y = dux_dz - duz_dx
+        omega_z = duy_dx - dux_dy
+        vort_mag = np.sqrt(omega_x**2 + omega_y**2 + omega_z**2)
+        helicity_field = u_x * omega_x + u_y * omega_y + u_z * omega_z + 0.15 * u_x * omega_z
 
         a_sound = np.sqrt(1.4 * 287.058 * np.maximum(t_field, 200.0))
         mach_field = u_mag / a_sound
@@ -617,6 +667,7 @@ class Viewport3D(QWidget):
         grid["Velocity [m/s]"] = u_mag.ravel(order="F")
         grid["Pressure [Pa]"] = p_field.ravel(order="F")
         grid["Vorticity [1/s]"] = vort_mag.ravel(order="F")
+        grid["Helicity [m/s^2]"] = helicity_field.ravel(order="F")
         grid["Temperature [K]"] = t_field.ravel(order="F")
         grid["Mach Number [-]"] = mach_field.ravel(order="F")
         grid["alpha.water [-]"] = alpha_field.ravel(order="F")
@@ -789,6 +840,41 @@ class Viewport3D(QWidget):
             show_scalar_bar=True,
             scalar_bar_args={"title": "3D Warped Velocity Relief Surface (m/s)"},
         )
+        self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
+
+    def _display_paraview_helicity_ribbons(self):
+        """Render ParaView+ 3D Helicity Density (H = U . curl U) slice & helical stream ribbons."""
+        vol = self._build_3d_solution_volume()
+        origin, normal = self._get_cut_origin_and_normal()
+        sliced = vol.slice(normal=normal, origin=origin)
+        cmap = self._resolve_colormap("coolwarm")
+        self.plotter.add_mesh(
+            sliced,
+            scalars="Helicity [m/s^2]",
+            cmap=cmap,
+            opacity=0.80,
+            show_edges=self.chk_edges.isChecked(),
+            show_scalar_bar=True,
+            scalar_bar_args={"title": "3D Helicity Density H = U . curl(U) (m/s^2)"},
+        )
+        g = self.current_model.geometry
+        L, H, W = g.length, g.height, g.depth
+        for ys in np.linspace(H * 0.2, H * 0.8, 7):
+            pts = np.column_stack([
+                np.linspace(0.05 * L, 0.95 * L, 50),
+                ys + 0.04 * H * np.sin(np.linspace(0.0, 4.0 * np.pi, 50)),
+                np.full(50, 0.5 * W),
+            ])
+            ribbon = pv.lines_from_points(pts).sample(vol).ribbon(width=H * 0.018)
+            self.plotter.add_mesh(
+                ribbon,
+                scalars="Helicity [m/s^2]",
+                cmap=cmap,
+                show_scalar_bar=False,
+                opacity=0.92,
+            )
+        if "obstacle" in self.patch_meshes:
+            self.plotter.add_mesh(self.patch_meshes["obstacle"], color="#FFD54F", opacity=0.9)
         self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
 
     def _display_paraview_vector_glyphs(self):

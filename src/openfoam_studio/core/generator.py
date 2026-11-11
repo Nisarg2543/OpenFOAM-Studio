@@ -1030,6 +1030,68 @@ SchnerrSauerCoeffs
 // ************************************************************************* //
 """
 
+ACOUSTICS_PROPERTIES_TEMPLATE = HEADER_TEMPLATE + """
+acousticsModel  Curle;
+
+CurleCoeffs
+{
+    patches         (obstacle);
+    c0              {{ c0 }};
+    pRef            {{ p_ref }};
+    observerDistance {{ r_obs }};
+}
+
+// ************************************************************************* //
+"""
+
+DYNAMIC_MESH_DICT_TEMPLATE = HEADER_TEMPLATE + """
+dynamicFvMesh   dynamicMotionSolverFvMesh;
+
+motionSolverLibs ("libfvMotionSolvers.so");
+
+motionSolver    solidBody;
+
+cellZone        {{ cell_zone }};
+
+solidBodyMotionFunction {{ motion_type }};
+
+{{ motion_type }}Coeffs
+{
+    origin          ({{ origin[0] }} {{ origin[1] }} {{ origin[2] }});
+    amplitude       ({{ amp[0] }} {{ amp[1] }} {{ amp[2] }});
+    omega           {{ omega }};
+}
+
+// ************************************************************************* //
+"""
+
+COMBUSTION_PROPERTIES_TEMPLATE = HEADER_TEMPLATE + """
+laminarFlameSpeedCorrelation Gulder;
+
+fuel            {{ fuel }};
+
+equivalenceRatio [0 0 0 0 0 0 0] {{ phi }};
+
+Su              [0 1 -1 0 0 0 0] {{ sl }};
+
+SuModel         unstrained;
+
+GulderCoeffs
+{
+    CH4
+    {
+        W               0.422;
+        eta             0.15;
+        xi              5.18;
+        alpha           2.0;
+        beta            -0.5;
+        f               2.3;
+    }
+}
+
+// ************************************************************************* //
+"""
+
 
 class CaseGenerator:
     """Generates an entire OpenFOAM case directory."""
@@ -1060,6 +1122,9 @@ class CaseGenerator:
                 "constant/MRFProperties": MRF_PROPERTIES_TEMPLATE,
                 "constant/kinematicCloudProperties": KINEMATIC_CLOUD_PROPERTIES_TEMPLATE,
                 "constant/phaseChangeProperties": PHASE_CHANGE_PROPERTIES_TEMPLATE,
+                "constant/acousticsProperties": ACOUSTICS_PROPERTIES_TEMPLATE,
+                "constant/dynamicMeshDict": DYNAMIC_MESH_DICT_TEMPLATE,
+                "constant/combustionProperties": COMBUSTION_PROPERTIES_TEMPLATE,
             }),
             autoescape=select_autoescape([])
         )
@@ -1272,6 +1337,35 @@ class CaseGenerator:
                     "p_sat": self.model.cavitation.vapor_pressure_pv,
                     "n0": self.model.cavitation.nuclei_density_n0,
                     "d_nuc": 2.0 * self.model.cavitation.initial_bubble_radius_r0,
+                }
+            ))
+
+        if self.model.acoustics.enabled or self.model.geometry.domain_type == "acoustic_prism_channel":
+            files_to_render.append((
+                "constant/acousticsProperties", "dictionary", "constant", "acousticsProperties", {
+                    "c0": self.model.acoustics.speed_of_sound_c0,
+                    "p_ref": self.model.acoustics.ref_pressure_p0,
+                    "r_obs": self.model.acoustics.observer_distance_r,
+                }
+            ))
+
+        if self.model.dynamic_mesh.enabled or self.model.geometry.domain_type == "dynamic_pitching_foil":
+            files_to_render.append((
+                "constant/dynamicMeshDict", "dictionary", "constant", "dynamicMeshDict", {
+                    "cell_zone": self.model.dynamic_mesh.cell_zone,
+                    "motion_type": self.model.dynamic_mesh.motion_type,
+                    "origin": self.model.dynamic_mesh.origin,
+                    "amp": self.model.dynamic_mesh.amplitude_deg,
+                    "omega": self.model.dynamic_mesh.omega_rad_s,
+                }
+            ))
+
+        if self.model.combustion.enabled or self.model.geometry.domain_type == "flameholder_combustor":
+            files_to_render.append((
+                "constant/combustionProperties", "dictionary", "constant", "combustionProperties", {
+                    "fuel": self.model.combustion.fuel_name,
+                    "phi": self.model.combustion.equivalence_ratio_phi,
+                    "sl": self.model.combustion.laminar_flame_speed_sl,
                 }
             ))
 

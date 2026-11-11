@@ -37,9 +37,9 @@
 
 ---
 
-## Part II: 12-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite (Build → Verify → Run → Commit)
+## Part II: 21-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite (Build → Verify → Run → Commit)
 
-To systematically verify what OpenFOAM Studio can solve across every major engineering discipline, development follows a 12-stage benchmark progression with interactive parametric geometry modeling and built-in ParaView-class 3D post-processing:
+To systematically verify what OpenFOAM Studio can solve across every major engineering discipline, development follows a 21-stage benchmark progression with interactive parametric geometry modeling and built-in ParaView-class 3D post-processing:
 
 | Tier | # | Benchmark Problem | Solver & Physics | Target Capabilities & Verification Metrics | Status |
 | :--- | :-: | :--- | :--- | :--- | :-: |
@@ -61,3 +61,6 @@ To systematically verify what OpenFOAM Studio can solve across every major engin
 | **Tier 6: CHT, Lagrangian & Cavitation** | **16** | **Shell & Tube Counter-Flow Heat Exchanger** | `buoyantSimpleFoam` (`kOmegaSST`) | 3D concentric inner hot core tube ($365\text{ K}$) in cold shell ($290\text{ K}$), Log-Mean Temperature Difference ($\text{LMTD} = 52.85\text{ K}$), and thermal duty $\dot{Q}$ verification. | [x] |
 | **Tier 6: CHT, Lagrangian & Cavitation** | **17** | **Discrete-Phase Lagrangian Particle Impactor** | `simpleFoam` (`kinematicCloudProperties`) | `constant/kinematicCloudProperties` (`patchInjection`, `sphereDrag`), particle relaxation time $\tau_p = \rho_p d_p^2 / (18\mu)$, Stokes number $St_k$, and impaction efficiency verification. | [x] |
 | **Tier 6: CHT, Lagrangian & Cavitation** | **18** | **Cavitating Hydrofoil (Schnerr-Sauer)** | `simpleFoam` (`phaseChangeProperties`) | `constant/phaseChangeProperties` (`SchnerrSauer`, $p_{\text{sat}} = 2338\text{ Pa}$), cavitation number $\sigma_c = (p_\infty - p_v)/(\frac{1}{2}\rho U_\infty^2)$, and sheet cavitation inception verification. | [x] |
+| **Tier 7: Acoustics, Dynamic Mesh & Combustion** | **19** | **Aeroacoustic Dipole Sound (Curle Analogy)** | `pimpleFoam` (`acousticsProperties`) | `constant/acousticsProperties` (`Curle`), acoustic Mach number $M_a = U/c_0$, aeolian tone frequency $f$, and far-field Sound Pressure Level ($\text{SPL dB}$) verification. | [x] |
+| **Tier 7: Acoustics, Dynamic Mesh & Combustion** | **20** | **Dynamic Mesh Pitching Airfoil** | `pimpleFoam` (`dynamicMeshDict`) | `constant/dynamicMeshDict` (`oscillatingRotatingMotion`), reduced frequency $k = \omega c / (2U_\infty)$, and Theodorsen unsteady lift factor $|C(k)|$ verification. | [x] |
+| **Tier 7: Acoustics, Dynamic Mesh & Combustion** | **21** | **Premixed Bluff-Body Flameholder Combustor** | `buoyantSimpleFoam` (`combustionProperties`) | `constant/combustionProperties` (`Gulder` laminar flame speed $S_L$), turbulent flame speed $S_T$, Damköhler number $Da \gg 1$, and adiabatic flame temperature $T_{\text{ad}} = 2150\text{ K}$ verification. | [x] |

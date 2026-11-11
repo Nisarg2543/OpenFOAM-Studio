@@ -249,6 +249,9 @@ class PropertyPanel(QWidget):
             ("double_pipe_exchanger", "Thermal Engineering: Shell & Tube Counter-Flow Heat Exchanger"),
             ("lagrangian_particle_channel", "Discrete Phase (DPM): Lagrangian Particle Impactor Channel"),
             ("cavitating_hydrofoil", "Marine & Hydraulics: Cavitating Hydrofoil (Schnerr-Sauer)"),
+            ("acoustic_prism_channel", "Aeroacoustics (Curle): Dipole Vortex-Shedding Sound"),
+            ("dynamic_pitching_foil", "Dynamic Mesh (6-DoF/AMI): Oscillating Pitching Wing"),
+            ("flameholder_combustor", "Reacting Combustion: Premixed Bluff-Body Flameholder"),
         ]
 
         dtype_combo = QComboBox()
@@ -297,22 +300,22 @@ class PropertyPanel(QWidget):
         d_spin.valueChanged.connect(lambda v: self._update_geom("depth", v))
         form.addRow("Domain Depth (Z):", d_spin)
 
-        if geom.domain_type == "channel_with_obstacle":
+        if geom.domain_type in ("channel_with_obstacle", "acoustic_prism_channel", "flameholder_combustor"):
             r_spin = QDoubleSpinBox()
             r_spin.setRange(0.0, 10.0)
             r_spin.setSingleStep(0.01)
             r_spin.setValue(geom.obstacle_radius)
             r_spin.setSuffix(" m")
             r_spin.valueChanged.connect(lambda v: self._update_geom("obstacle_radius", v))
-            form.addRow("Cylinder Radius:", r_spin)
-        elif geom.domain_type == "naca_airfoil":
+            form.addRow("Obstacle Half-Width / Radius:", r_spin)
+        elif geom.domain_type in ("naca_airfoil", "cavitating_hydrofoil", "dynamic_pitching_foil"):
             c_spin = QDoubleSpinBox()
             c_spin.setRange(0.05, 5.0)
             c_spin.setSingleStep(0.05)
             c_spin.setValue(geom.airfoil_chord)
             c_spin.setSuffix(" m")
             c_spin.valueChanged.connect(lambda v: self._update_geom("airfoil_chord", v))
-            form.addRow("Airfoil Chord (c):", c_spin)
+            form.addRow("Foil Chord (c):", c_spin)
 
             aoa_spin = QDoubleSpinBox()
             aoa_spin.setRange(-25.0, 25.0)

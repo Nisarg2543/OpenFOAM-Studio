@@ -116,12 +116,15 @@ class TestGUIWidgets(unittest.TestCase):
             "cht_double_pipe_exchanger",
             "lagrangian_particle_impactor",
             "cavitating_hydrofoil_schnerr",
+            "acoustic_cavity_curle",
+            "dynamic_mesh_oscillating_wing",
+            "reacting_premixed_combustor",
         ]:
             win.action_load_and_verify_benchmark(b_id)
             self.assertIn("VERIFIED (100% Passed)", win.diagnostics_view.toPlainText())
 
-        # Test ParaView & ParaView+ 3D Post-Processing filters (Slice, Clip Volume, Iso-Surface, Vector Glyphs, Vorticity, Q-Criterion, p0, Cp, Threshold, Warp)
-        for mode_idx in [2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18]:
+        # Test ParaView & ParaView+ 3D Post-Processing filters (Slice, Clip Volume, Iso-Surface, Vector Glyphs, Vorticity, Q-Criterion, p0, Cp, Threshold, Warp, Helicity Ribbons)
+        for mode_idx in [2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]:
             win.viewport.mode_combo.setCurrentIndex(mode_idx)
         win.viewport.axis_combo.setCurrentIndex(1)  # X-Plane
         win.viewport.slice_slider.setValue(65)
@@ -136,6 +139,10 @@ class TestGUIWidgets(unittest.TestCase):
         # Test Parametric Design Sweep (DoE) in docked panel
         win.action_run_parametric_sweep()
         self.assertIn("5-Point Parametric Design Table", win.diagnostics_view.toPlainText())
+
+        # Test Engineering Dossier Report generation in docked panel
+        win.action_generate_engineering_dossier()
+        self.assertIn("Engineering Dossier Generated & Saved", win.diagnostics_view.toPlainText())
 
 
 if __name__ == "__main__":

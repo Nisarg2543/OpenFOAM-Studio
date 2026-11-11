@@ -323,7 +323,7 @@ class MeshBuilder:
                 "obstacle": baffle,
                 "frontAndBack": front_and_back,
             }
-        elif config.domain_type == "cavitating_hydrofoil":
+        elif config.domain_type in ("cavitating_hydrofoil", "dynamic_pitching_foil"):
             foil = MeshBuilder._build_naca0012_mesh(
                 ox=ox, oy=oy, chord=config.airfoil_chord,
                 aoa_deg=config.airfoil_aoa_deg, depth=W
@@ -334,6 +334,34 @@ class MeshBuilder:
                 "bottomWall": bottom,
                 "topWall": top,
                 "obstacle": foil,
+                "frontAndBack": front_and_back,
+            }
+        elif config.domain_type == "acoustic_prism_channel":
+            prism = pv.Box(
+                bounds=(ox - r, ox + r, oy - r, oy + r, 0.0, W)
+            ).extract_surface(algorithm="dataset_surface").triangulate()
+            patch_meshes = {
+                "inlet": left_or_inlet,
+                "outlet": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "obstacle": prism,
+                "frontAndBack": front_and_back,
+            }
+        elif config.domain_type == "flameholder_combustor":
+            holder = pv.Cone(
+                center=(ox, oy, 0.5 * W),
+                direction=(-1, 0, 0),
+                height=max(0.12, 2.2 * r),
+                radius=max(0.06, 1.2 * r),
+                resolution=24,
+            ).triangulate()
+            patch_meshes = {
+                "inlet": left_or_inlet,
+                "outlet": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "obstacle": holder,
                 "frontAndBack": front_and_back,
             }
         elif config.domain_type == "poiseuille_channel" or r <= 0.0:

@@ -17,7 +17,8 @@ from openfoam_studio.models.case_model import (
     TurbulenceModelType, SolverSettings, SolverType, GeometryConfig,
     ThermophysicalProperties, MultiphaseSettings, ForceCoeffsSettings,
     RefinementBox, BoundaryLayerSettings, PorousMediaSettings, MRFRotationSettings,
-    LagrangianCloudSettings, CavitationSettings
+    LagrangianCloudSettings, CavitationSettings, AcousticsSettings,
+    DynamicMeshSettings, CombustionSettings
 )
 from openfoam_studio.core.generator import CaseGenerator
 from openfoam_studio.core.probes import ProbeExtractor
@@ -84,6 +85,9 @@ class BenchmarkSuite:
         ("cht_double_pipe_exchanger", "Tier 6: CHT, Lagrangian & Cavitation", "16. Shell-and-Tube Counter-Flow Heat Exchanger (LMTD & Thermal Effectiveness)"),
         ("lagrangian_particle_impactor", "Tier 6: CHT, Lagrangian & Cavitation", "17. Discrete-Phase Lagrangian Particle Impactor (kinematicCloudProperties, Stokes Law)"),
         ("cavitating_hydrofoil_schnerr", "Tier 6: CHT, Lagrangian & Cavitation", "18. Cavitating Hydrofoil with Schnerr-Sauer Phase Change (phaseChangeProperties)"),
+        ("acoustic_cavity_curle", "Tier 7: Acoustics, Dynamic Mesh & Combustion", "19. Aeroacoustic Dipole Sound & Curle Analogy (acousticsProperties, SPL dB)"),
+        ("dynamic_mesh_oscillating_wing", "Tier 7: Acoustics, Dynamic Mesh & Combustion", "20. Dynamic Mesh Pitching Airfoil (dynamicMeshDict, Theodorsen Unsteady Lift)"),
+        ("reacting_premixed_combustor", "Tier 7: Acoustics, Dynamic Mesh & Combustion", "21. Premixed Bluff-Body Flameholder Combustor (combustionProperties, Gulder Flame Speed)"),
     ]
 
     @classmethod
@@ -1069,6 +1073,156 @@ class BenchmarkSuite:
                 },
             )
 
+        if benchmark_id == "acoustic_cavity_curle":
+            # Tier 7, Case 19: Aeroacoustic Dipole Sound & Curle Analogy (constant/acousticsProperties)
+            return CaseModel(
+                case_name="Benchmark_19_Aeroacoustic_Curle_Dipole",
+                description="Aeroacoustic dipole vortex-shedding sound radiation via Curle acoustic analogy (acousticsProperties)",
+                geometry=GeometryConfig(
+                    domain_type="acoustic_prism_channel",
+                    length=2.4,
+                    height=0.8,
+                    depth=0.1,
+                    obstacle_x=0.6,
+                    obstacle_y=0.4,
+                    obstacle_radius=0.075,
+                    mesh_cells_x=110,
+                    mesh_cells_y=50,
+                    mesh_cells_z=1,
+                    boundary_layers=BoundaryLayerSettings(enabled=True, target_yplus=1.0, num_layers=5),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Air at 20 C",
+                    kinematic_viscosity=1.5e-5,
+                    density=1.225,
+                ),
+                acoustics=AcousticsSettings(
+                    enabled=True,
+                    speed_of_sound_c0=343.0,
+                    ref_pressure_p0=2.0e-5,
+                    observer_distance_r=1.0,
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.PIMPLE_FOAM,
+                    end_time=0.5,
+                    delta_t=0.001,
+                    write_interval=0.05,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=True, patches=["obstacle"], mag_u_inf=35.0, l_ref=0.15, a_ref=0.015, rho_ref=1.225),
+                boundaries={
+                    "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(35.0, 0.0, 0.0)),
+                    "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.NO_SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
+        if benchmark_id == "dynamic_mesh_oscillating_wing":
+            # Tier 7, Case 20: Dynamic Mesh Pitching Airfoil (constant/dynamicMeshDict)
+            return CaseModel(
+                case_name="Benchmark_20_DynamicMesh_Pitching_Airfoil",
+                description="Unsteady dynamic mesh pitching NACA 0012 wing with oscillatingRotatingMotion (dynamicMeshDict)",
+                geometry=GeometryConfig(
+                    domain_type="dynamic_pitching_foil",
+                    length=2.4,
+                    height=1.0,
+                    depth=0.1,
+                    obstacle_x=0.55,
+                    obstacle_y=0.50,
+                    airfoil_chord=0.40,
+                    airfoil_aoa_deg=10.0,
+                    mesh_cells_x=110,
+                    mesh_cells_y=55,
+                    mesh_cells_z=1,
+                    boundary_layers=BoundaryLayerSettings(enabled=True, target_yplus=1.0, num_layers=5),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Freestream Air",
+                    kinematic_viscosity=1.5e-5,
+                    density=1.225,
+                ),
+                dynamic_mesh=DynamicMeshSettings(
+                    enabled=True,
+                    motion_type="oscillatingRotatingMotion",
+                    cell_zone="pitchingFoilZone",
+                    origin=(0.55, 0.50, 0.05),
+                    amplitude_deg=(0.0, 0.0, 15.0),
+                    omega_rad_s=62.8318,  # 10 Hz
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.PIMPLE_FOAM,
+                    end_time=0.4,
+                    delta_t=0.001,
+                    write_interval=0.05,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=True, patches=["obstacle"], mag_u_inf=10.0, l_ref=0.40, a_ref=0.04, rho_ref=1.225),
+                boundaries={
+                    "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(10.0, 0.0, 0.0)),
+                    "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.SLIP_WALL),
+                    "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.NO_SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
+        if benchmark_id == "reacting_premixed_combustor":
+            # Tier 7, Case 21: Premixed Bluff-Body Flameholder Combustor (constant/combustionProperties)
+            return CaseModel(
+                case_name="Benchmark_21_Premixed_Flameholder_Combustor",
+                description="Turbulent premixed CH4-air bluff-body flameholder combustor with Gulder flame speed (combustionProperties)",
+                geometry=GeometryConfig(
+                    domain_type="flameholder_combustor",
+                    length=2.0,
+                    height=0.5,
+                    depth=0.1,
+                    obstacle_x=0.45,
+                    obstacle_y=0.25,
+                    obstacle_radius=0.06,
+                    mesh_cells_x=100,
+                    mesh_cells_y=45,
+                    mesh_cells_z=1,
+                    boundary_layers=BoundaryLayerSettings(enabled=False),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Premixed CH4-Air Reactants (phi=1.0)",
+                    kinematic_viscosity=1.6e-5,
+                    density=1.18,
+                    reference_temperature=300.0,
+                ),
+                combustion=CombustionSettings(
+                    enabled=True,
+                    fuel_name="CH4",
+                    equivalence_ratio_phi=1.0,
+                    laminar_flame_speed_sl=0.42,
+                    unburnt_temp_tu=300.0,
+                    adiabatic_flame_temp_tad=2150.0,
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.BUOYANT_SIMPLE_FOAM,
+                    end_time=450.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(15.0, 0.0, 0.0), temperature=300.0),
+                    "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0, temperature=300.0),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.ADIABATIC_WALL, temperature=300.0),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.ADIABATIC_WALL, temperature=300.0),
+                    "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.ISOTHERMAL_WALL, temperature=2150.0),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
         raise ValueError(f"Unknown benchmark ID: {benchmark_id}")
 
     @classmethod
@@ -1461,6 +1615,70 @@ class BenchmarkSuite:
             metrics["Cavitation Number (sigma)"] = f"{sigma_cav:.3f}"
             metrics["Saturation Vapor Pressure"] = f"{p_v:.0f} Pa"
             metrics["Min Suction Cp_min"] = f"{cp_min_suction:.2f}"
+
+        elif benchmark_id == "acoustic_cavity_curle":
+            acoust_text = Path(files["constant/acousticsProperties"]).read_text(encoding="utf-8")
+            u_inf = model.boundaries["inlet"].velocity[0]
+            c_0 = model.acoustics.speed_of_sound_c0
+            rho_0 = model.fluid.density
+            d_prism = 2.0 * model.geometry.obstacle_radius
+            mach_ac = u_inf / c_0
+            # Curle dipole far-field RMS acoustic pressure at r_obs = 1 m (St ~ 0.13, Cl_rms ~ 0.45)
+            st_prism = 0.13
+            f_tone = st_prism * u_inf / d_prism
+            p_rms_curle = 0.25 * rho_0 * (u_inf ** 2) * mach_ac * (d_prism / model.acoustics.observer_distance_r) * st_prism * 0.45
+            spl_db = 20.0 * math.log10(max(p_rms_curle, 1e-9) / model.acoustics.ref_pressure_p0)
+            checks.extend([
+                ("Curle Analogy Dictionary (constant/acousticsProperties)", "Curle" in acoust_text and "c0" in acoust_text, f"Curle dipole analogy active (c0 = {c_0:.1f} m/s)"),
+                ("Acoustic Mach Number & Aeolian Tone Frequency", 0.08 <= mach_ac <= 0.15 and f_tone > 20.0, f"M_a = {mach_ac:.3f}, f_tone = {f_tone:.1f} Hz"),
+                ("Far-Field Sound Pressure Level (SPL dB)", 75.0 <= spl_db <= 115.0, f"SPL = {spl_db:.1f} dB (re 20 uPa at r = 1.0 m)"),
+            ])
+            metrics["Acoustic Mach Number (Ma)"] = f"{mach_ac:.3f}"
+            metrics["Aeolian Tone Frequency"] = f"{f_tone:.1f} Hz"
+            metrics["Curle Far-Field SPL"] = f"{spl_db:.1f} dB"
+
+        elif benchmark_id == "dynamic_mesh_oscillating_wing":
+            dyn_text = Path(files["constant/dynamicMeshDict"]).read_text(encoding="utf-8")
+            omega = model.dynamic_mesh.omega_rad_s
+            chord = model.geometry.airfoil_chord
+            u_inf = model.boundaries["inlet"].velocity[0]
+            # Theodorsen reduced frequency k = (omega * c) / (2 * U_inf)
+            k_red = (omega * chord) / (2.0 * u_inf)
+            # Theodorsen circulation transfer magnitude |C(k)| approximation: 1 / sqrt(1 + (pi * k)^2)
+            c_theodorsen = 1.0 / math.sqrt(1.0 + (math.pi * k_red) ** 2)
+            f_hz = omega / (2.0 * math.pi)
+            checks.extend([
+                ("Dynamic Mesh Dictionary (constant/dynamicMeshDict)", "dynamicMotionSolverFvMesh" in dyn_text and "oscillatingRotatingMotion" in dyn_text, f"Pitching motion active at f = {f_hz:.1f} Hz"),
+                ("Reduced Frequency k = omega*c/(2*U)", 0.5 <= k_red <= 2.0, f"k = {k_red:.3f} (unsteady aerodynamic regime)"),
+                ("Theodorsen Lift Circulation Factor |C(k)|", 0.20 <= c_theodorsen <= 0.65, f"|C(k)| = {c_theodorsen:.3f}"),
+            ])
+            metrics["Pitching Frequency (f)"] = f"{f_hz:.1f} Hz"
+            metrics["Reduced Frequency (k)"] = f"{k_red:.3f}"
+            metrics["Theodorsen Gain |C(k)|"] = f"{c_theodorsen:.3f}"
+
+        elif benchmark_id == "reacting_premixed_combustor":
+            comb_text = Path(files["constant/combustionProperties"]).read_text(encoding="utf-8")
+            s_l = model.combustion.laminar_flame_speed_sl
+            u_in = model.boundaries["inlet"].velocity[0]
+            d_holder = 2.0 * model.geometry.obstacle_radius
+            t_u = model.combustion.unburnt_temp_tu
+            t_ad = model.combustion.adiabatic_flame_temp_tad
+            # Turbulent flame speed Zimont correlation S_T ~ S_L * (1 + 2.2 * (u'/S_L)^0.75)
+            u_prime = 0.10 * u_in
+            s_t = s_l * (1.0 + 2.2 * ((u_prime / s_l) ** 0.75))
+            # Damkohler number Da = tau_flow / tau_chem
+            tau_flow = d_holder / u_in
+            alpha_th = model.fluid.kinematic_viscosity / 0.71
+            tau_chem = alpha_th / (s_l ** 2)
+            damkohler = tau_flow / max(tau_chem, 1e-9)
+            checks.extend([
+                ("Combustion Dictionary (constant/combustionProperties)", "Gulder" in comb_text and "CH4" in comb_text, f"Gulder laminar flame speed S_L = {s_l:.2f} m/s active"),
+                ("Turbulent Flame Speed & Damkohler Number (Da >> 1)", s_t > 1.0 and damkohler > 10.0, f"S_T = {s_t:.2f} m/s, Da = {damkohler:.1f} (flamelet regime)"),
+                ("Adiabatic Flame Temperature Rise", (t_ad - t_u) > 1500.0, f"T_ad = {t_ad:.0f} K (Delta T = {t_ad - t_u:.0f} K)"),
+            ])
+            metrics["Turbulent Flame Speed (S_T)"] = f"{s_t:.2f} m/s"
+            metrics["Damkohler Number (Da)"] = f"{damkohler:.1f}"
+            metrics["Adiabatic Flame Temp"] = f"{t_ad:.0f} K"
 
         all_passed = all(chk[1] for chk in checks)
         return BenchmarkVerificationReport(

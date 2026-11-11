@@ -160,3 +160,34 @@ class PostProcessingEngine:
             max_temperature_k=float(np.max(t_arr)),
             patch_integrals=patch_summaries,
         )
+
+    @classmethod
+    def format_markdown_dossier(cls, report: PostProcessingReport, model: CaseModel) -> str:
+        """Format a complete Markdown engineering dossier combining case setup and ParaView+ integrals."""
+        g = model.geometry
+        lines = [
+            f"# OpenFOAM Studio Engineering Dossier: `{report.case_name}`",
+            "",
+            f"- **Description**: {model.description}",
+            f"- **Solver**: `{report.solver}` | **Turbulence**: `{model.turbulence_model.value}`",
+            f"- **Domain Preset**: `{g.domain_type}` ({g.length:.2f} m × {g.height:.2f} m × {g.depth:.2f} m, Volume = {report.domain_volume_m3:.4f} m³)",
+            f"- **Fluid Medium**: `{model.fluid.name}` (ρ = {model.fluid.density} kg/m³, ν = {model.fluid.kinematic_viscosity:.2e} m²/s)",
+            "",
+            "## 1. ParaView+ 3D Volumetric Field Extrema",
+            f"- **Peak / Mean Velocity ($|U|$)**: `{report.max_velocity_ms:.3f} m/s` / `{report.mean_velocity_ms:.3f} m/s`",
+            f"- **Static Pressure Range ($p$)**: `[{report.min_pressure_pa:.2f}, {report.max_pressure_pa:.2f}] Pa`",
+            f"- **Total Pressure Drop ($\\Delta p_0$)**: `{report.total_pressure_drop_pa:.2f} Pa`",
+            f"- **Peak Vorticity ($|\\nabla \\times U|$)**: `{report.max_vorticity_1s:.2f} 1/s` | **Max Q-Criterion**: `{report.max_q_criterion:.2f} 1/s²`",
+            f"- **Temperature Range ($T$)**: `[{report.min_temperature_k:.2f}, {report.max_temperature_k:.2f}] K`",
+            "",
+            "## 2. Boundary Patch Surface Integrals",
+            "| Patch Name | Area (m²) | Mean |U| (m/s) | Volumetric Flux Q (m³/s) | Mass Flow m_dot (kg/s) | Mean p (Pa) | Mean p0 (Pa) | Mean T (K) |",
+            "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        ]
+        for pi in report.patch_integrals:
+            lines.append(
+                f"| `{pi.patch_name}` | {pi.area_m2:.4f} | {pi.mean_velocity_ms:.3f} | "
+                f"{pi.volumetric_flow_m3s:+.5f} | {pi.mass_flow_kgs:+.5f} | "
+                f"{pi.mean_static_pressure_pa:.2f} | {pi.mean_total_pressure_pa:.2f} | {pi.mean_temperature_k:.1f} |"
+            )
+        return "\n".join(lines) + "\n"

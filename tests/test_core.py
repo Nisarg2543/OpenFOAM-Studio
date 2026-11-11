@@ -337,10 +337,10 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
             self.assertIn("wakeBox", snappy_text)
             self.assertIn("(1E15 3)", snappy_text)
 
-    def test_all_eighteen_canonical_cfd_benchmarks(self):
+    def test_all_twenty_one_canonical_cfd_benchmarks(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             reports = BenchmarkSuite.verify_all_benchmarks(Path(tmp_dir))
-            self.assertEqual(len(reports), 18)
+            self.assertEqual(len(reports), 21)
             for rep in reports:
                 self.assertTrue(
                     rep.passed,
@@ -382,6 +382,9 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
         self.assertIn("Total Pressure p0 [Pa]", grid.point_data)
         self.assertIn("Pressure Coefficient Cp [-]", grid.point_data)
         self.assertIn("Q-Criterion [1/s^2]", grid.point_data)
+        dossier_md = PostProcessingEngine.format_markdown_dossier(rep, model)
+        self.assertIn("# OpenFOAM Studio Engineering Dossier:", dossier_md)
+        self.assertIn("Boundary Patch Surface Integrals", dossier_md)
 
     def test_parametric_design_sweep(self):
         airfoil_model = BenchmarkSuite.create_benchmark_model("naca0012_airfoil")
