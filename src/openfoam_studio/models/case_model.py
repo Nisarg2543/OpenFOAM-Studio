@@ -208,6 +208,28 @@ class MRFRotationSettings:
 
 
 @dataclass
+class LagrangianCloudSettings:
+    """Discrete-phase Lagrangian particle tracking settings for constant/kinematicCloudProperties."""
+    enabled: bool = False
+    cloud_name: str = "kinematicCloud"
+    particle_density_rho_p: float = 2500.0  # Silica dust / sand [kg/m^3]
+    particle_diameter_d_p: float = 50.0e-6  # 50 microns [m]
+    mass_flow_rate: float = 1.0e-4          # kg/s
+    parcels_per_second: int = 5000
+
+
+@dataclass
+class CavitationSettings:
+    """Hydrodynamic phase-change cavitation settings (Schnerr-Sauer model)."""
+    enabled: bool = False
+    vapor_pressure_pv: float = 2338.0       # Water saturation vapor pressure at 20 C [Pa]
+    liquid_density_rho_l: float = 998.2     # kg/m^3
+    vapor_density_rho_v: float = 0.023      # kg/m^3
+    nuclei_density_n0: float = 1.0e13       # 1/m^3
+    initial_bubble_radius_r0: float = 1.0e-6 # m
+
+
+@dataclass
 class CaseModel:
     """Master model representing the whole CFD study."""
     case_name: str = "Cavity_Or_Channel_Study"
@@ -218,6 +240,8 @@ class CaseModel:
     multiphase: MultiphaseSettings = field(default_factory=MultiphaseSettings)
     porous_media: PorousMediaSettings = field(default_factory=PorousMediaSettings)
     mrf_rotation: MRFRotationSettings = field(default_factory=MRFRotationSettings)
+    lagrangian_cloud: LagrangianCloudSettings = field(default_factory=LagrangianCloudSettings)
+    cavitation: CavitationSettings = field(default_factory=CavitationSettings)
     turbulence_model: TurbulenceModelType = TurbulenceModelType.K_OMEGA_SST
     solver_settings: SolverSettings = field(default_factory=SolverSettings)
     force_coeffs: ForceCoeffsSettings = field(default_factory=ForceCoeffsSettings)
@@ -344,6 +368,26 @@ class CaseModel:
                 "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.ADIABATIC_WALL, temperature=295.0),
                 "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.ADIABATIC_WALL, temperature=295.0),
                 "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.ISOTHERMAL_WALL, temperature=350.0),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+            }
+        elif dtype == "double_pipe_exchanger":
+            self.boundaries = {
+                "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(1.8, 0.0, 0.0), temperature=290.0),
+                "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0, temperature=290.0),
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.ADIABATIC_WALL, temperature=290.0),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.ADIABATIC_WALL, temperature=290.0),
+                "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.ISOTHERMAL_WALL, temperature=365.0),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.SYMMETRY),
+            }
+        elif dtype in ("lagrangian_particle_channel", "cavitating_hydrofoil"):
+            u_in = 12.0 if dtype == "cavitating_hydrofoil" else 5.0
+            p_out = 55000.0 if dtype == "cavitating_hydrofoil" else 0.0
+            self.boundaries = {
+                "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(u_in, 0.0, 0.0), pressure=p_out),
+                "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=p_out),
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.SLIP_WALL if dtype == "cavitating_hydrofoil" else BoundaryType.NO_SLIP_WALL),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.SLIP_WALL if dtype == "cavitating_hydrofoil" else BoundaryType.NO_SLIP_WALL),
+                "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.NO_SLIP_WALL),
                 "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
             }
         else:

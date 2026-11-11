@@ -214,7 +214,7 @@ class MainWindow(QMainWindow):
         btn_diag_sweep.clicked.connect(self.action_run_parametric_sweep)
         diag_toolbar.addWidget(btn_diag_sweep)
 
-        btn_diag_bench = QPushButton("Verify All 15 CFD Benchmarks")
+        btn_diag_bench = QPushButton("Verify All 18 CFD Benchmarks")
         btn_diag_bench.clicked.connect(self.action_verify_all_benchmarks)
         diag_toolbar.addWidget(btn_diag_bench)
 
@@ -369,7 +369,7 @@ class MainWindow(QMainWindow):
             bench_menu.addAction(act_b)
 
         bench_menu.addSeparator()
-        act_verify_all = QAction("Verify &All 15 Canonical CFD Benchmarks...", self)
+        act_verify_all = QAction("Verify &All 18 Canonical CFD Benchmarks...", self)
         act_verify_all.triggered.connect(self.action_verify_all_benchmarks)
         bench_menu.addAction(act_verify_all)
 

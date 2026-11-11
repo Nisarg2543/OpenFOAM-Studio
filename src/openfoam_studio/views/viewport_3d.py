@@ -69,6 +69,7 @@ class Viewport3D(QWidget):
             "ParaView+ Total Pressure (p0) Slice",
             "ParaView+ Pressure Coefficient (Cp) Slice",
             "ParaView+ 3D Threshold Volume (High-Speed Core)",
+            "ParaView+ 3D Warp By Scalar (Elevation Surface)",
         ])
         self.mode_combo.currentIndexChanged.connect(self._on_display_mode_changed)
         toolbar_top.addWidget(self.mode_combo)
@@ -328,6 +329,9 @@ class Viewport3D(QWidget):
         elif index == 17:  # ParaView+ 3D Threshold Volume (High-Speed Core)
             self._display_paraview_threshold_volume()
 
+        elif index == 18:  # ParaView+ 3D Warp By Scalar (Elevation Surface)
+            self._display_paraview_warp_by_scalar()
+
         if not preserve_camera:
             self.plotter.reset_camera()
         self.plotter.render()
@@ -533,6 +537,49 @@ class Viewport3D(QWidget):
             u_z = v_swirl * (ry / r_swirl)
             p_field = 0.5 * rho * (v_swirl ** 2) - 0.35 * rho * (u_in ** 2) * np.exp(-((r_swirl / r_core) ** 2))
 
+        elif dom_type == "double_pipe_exchanger":
+            # Benchmark 16: Concentric shell-and-tube counter-flow heat exchanger thermal boundary layer
+            cy, cz = 0.5 * H, 0.5 * W
+            r_rad = np.sqrt((yy - cy)**2 + (zz - cz)**2)
+            r_tube = 0.18 * H
+            in_tube = (xx >= 0.06 * L) & (xx <= 0.94 * L) & (r_rad <= r_tube)
+            u_x = u_in * (1.25 - 0.5 * np.exp(-((r_rad - r_tube) / (0.12 * H)) ** 2)) * (4.0 * yn * (1.0 - yn))
+            u_x[in_tube] = 0.0
+            t_field = 290.0 + 75.0 * np.exp(-np.maximum(0.0, r_rad - r_tube) / (0.14 * H)) * (0.35 + 0.65 * xn)
+            t_field[in_tube] = 365.0
+            p_field = 0.5 * rho * (u_in**2) * (1.0 - xn)
+
+        elif dom_type == "lagrangian_particle_channel":
+            # Benchmark 17: Discrete-phase Lagrangian particle impactor baffle diversion & wake
+            in_baffle = (xx >= 0.48 * L) & (xx <= 0.54 * L) & (yy >= 0.18 * H) & (yy <= 0.82 * H)
+            dy_c = yy - 0.5 * H
+            deflect = np.exp(-((xx - 0.50 * L) / (0.15 * L)) ** 2)
+            u_x = u_in * (1.0 + 0.65 * deflect * (np.abs(dy_c) / (0.5 * H))) * (4.0 * yn * (1.0 - yn))
+            u_y = u_in * 0.55 * deflect * np.sign(dy_c) * (1.0 - (2.0 * dy_c / H) ** 2)
+            u_x[in_baffle] = 0.0
+            u_y[in_baffle] = 0.0
+            p_field = 0.5 * rho * (u_in**2 - (u_x**2 + u_y**2))
+
+        elif dom_type == "cavitating_hydrofoil":
+            # Benchmark 18: Cavitating hydrofoil with Schnerr-Sauer low-pressure vapor pocket on suction side
+            chord = max(g.airfoil_chord, 0.2)
+            aoa = np.radians(g.airfoil_aoa_deg)
+            dx = xx - (ox + 0.30 * chord)
+            dy = yy - oy
+            dist_sq = dx**2 + (2.5 * dy)**2 + 1e-4
+            mask_foil = (xx >= ox) & (xx <= ox + chord) & (np.abs(dy) < 0.06 * chord)
+            suction_boost = 1.0 + 0.62 * np.sin(aoa + 0.1) * np.exp(-dist_sq / (0.15 * chord**2)) * np.sign(dy)
+            u_x = u_in * suction_boost
+            u_y = u_in * 0.22 * np.sin(aoa) * np.exp(-dist_sq / (0.12 * chord**2)) * (-dx / chord)
+            u_x[mask_foil] = 0.0
+            u_y[mask_foil] = 0.0
+            p_inf = 55000.0
+            p_v = self.current_model.cavitation.vapor_pressure_pv
+            p_raw = p_inf + 0.5 * rho * (u_in**2 - (u_x**2 + u_y**2))
+            p_field = np.maximum(p_raw, p_v)
+            # Vapor volume fraction (1 - alpha.water) where pressure drops near p_v
+            alpha_field = np.clip((p_raw - p_v) / max(0.35 * (p_inf - p_v), 1.0), 0.0, 1.0)
+
         else:
             # Benchmark 3: Flow around circular cylinder
             dx = xx - ox
@@ -722,6 +769,26 @@ class Viewport3D(QWidget):
             return
         if "obstacle" in self.patch_meshes:
             self.plotter.add_mesh(self.patch_meshes["obstacle"], color="#FFD54F", opacity=0.9)
+        self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
+
+    def _display_paraview_warp_by_scalar(self):
+        """Render ParaView+ 3D Warp By Scalar filter displacing the mid-plane slice by velocity magnitude."""
+        vol = self._build_3d_solution_volume()
+        origin, normal = self._get_cut_origin_and_normal()
+        sliced = vol.slice(normal=normal, origin=origin)
+        vmax = max(float(np.max(vol["Velocity [m/s]"])), 1e-3)
+        frac = self.slice_slider.value() / 100.0
+        warp_factor = (self.current_model.geometry.depth * (0.4 + 1.2 * frac)) / vmax
+        warped = sliced.warp_by_scalar(scalars="Velocity [m/s]", factor=warp_factor)
+        cmap = self._resolve_colormap("turbo")
+        self.plotter.add_mesh(
+            warped,
+            scalars="Velocity [m/s]",
+            cmap=cmap,
+            show_edges=self.chk_edges.isChecked(),
+            show_scalar_bar=True,
+            scalar_bar_args={"title": "3D Warped Velocity Relief Surface (m/s)"},
+        )
         self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
 
     def _display_paraview_vector_glyphs(self):

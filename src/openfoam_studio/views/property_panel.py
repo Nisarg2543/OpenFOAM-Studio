@@ -246,6 +246,9 @@ class PropertyPanel(QWidget):
             ("porous_plug_channel", "Porous Media (fvOptions): Catalytic Converter / Packed Bed"),
             ("rotating_mrf_mixer", "Turbomachinery (MRF): 4-Blade Rotating Impeller Vessel"),
             ("cyclone_swirl_separator", "Industrial Separation: 3D Cyclone Swirl Separator"),
+            ("double_pipe_exchanger", "Thermal Engineering: Shell & Tube Counter-Flow Heat Exchanger"),
+            ("lagrangian_particle_channel", "Discrete Phase (DPM): Lagrangian Particle Impactor Channel"),
+            ("cavitating_hydrofoil", "Marine & Hydraulics: Cavitating Hydrofoil (Schnerr-Sauer)"),
         ]
 
         dtype_combo = QComboBox()

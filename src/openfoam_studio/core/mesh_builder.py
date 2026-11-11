@@ -295,6 +295,47 @@ class MeshBuilder:
                 "obstacle": vortex_finder,
                 "frontAndBack": front_and_back,
             }
+        elif config.domain_type == "double_pipe_exchanger":
+            inner_tube = pv.Cylinder(
+                center=(0.5 * L, 0.5 * H, 0.5 * W),
+                direction=(1, 0, 0),
+                radius=0.18 * H,
+                height=0.88 * L,
+                resolution=32,
+            ).triangulate()
+            patch_meshes = {
+                "inlet": left_or_inlet,
+                "outlet": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "obstacle": inner_tube,
+                "frontAndBack": front_and_back,
+            }
+        elif config.domain_type == "lagrangian_particle_channel":
+            baffle = pv.Box(
+                bounds=(0.48 * L, 0.54 * L, 0.18 * H, 0.82 * H, 0.0, W)
+            ).extract_surface(algorithm="dataset_surface").triangulate()
+            patch_meshes = {
+                "inlet": left_or_inlet,
+                "outlet": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "obstacle": baffle,
+                "frontAndBack": front_and_back,
+            }
+        elif config.domain_type == "cavitating_hydrofoil":
+            foil = MeshBuilder._build_naca0012_mesh(
+                ox=ox, oy=oy, chord=config.airfoil_chord,
+                aoa_deg=config.airfoil_aoa_deg, depth=W
+            )
+            patch_meshes = {
+                "inlet": left_or_inlet,
+                "outlet": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "obstacle": foil,
+                "frontAndBack": front_and_back,
+            }
         elif config.domain_type == "poiseuille_channel" or r <= 0.0:
             patch_meshes = {
                 "inlet": left_or_inlet,

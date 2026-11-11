@@ -50,6 +50,9 @@ Every solver template, boundary condition, parametric geometry, and post-process
 | **Tier 5: Porous, MRF & Swirl** | 13 | **Porous Media Catalytic Converter** | `simpleFoam` | `constant/fvOptions` Darcy-Forchheimer porous bed $\Delta p = 1,413.6\text{ Pa}$ |
 | **Tier 5: Porous, MRF & Swirl** | 14 | **Rotating Impeller Vessel (MRF)** | `simpleFoam` | `constant/MRFProperties` ($1200\text{ RPM}$), $U_{\text{tip}} = 27.65\text{ m/s}$, $Re_N = 3.87 \times 10^6$ |
 | **Tier 5: Porous, MRF & Swirl** | 15 | **3D Cyclone Vortex Swirl Separator** | `simpleFoam` | 3D vortex finder tube, swirl ratio $S = 0.562$, Euler number $Eu = 2.69$ |
+| **Tier 6: CHT, Lagrangian & Cavitation** | 16 | **Shell & Tube Counter-Flow Heat Exchanger** | `buoyantSimpleFoam` | Concentric hot core tube ($365\text{ K}$), $\text{LMTD} = 52.85\text{ K}$, thermal duty $\dot{Q}$ |
+| **Tier 6: CHT, Lagrangian & Cavitation** | 17 | **Discrete-Phase Lagrangian Particle Impactor** | `simpleFoam` | `constant/kinematicCloudProperties`, Stokes number $St_k$, inertial impaction efficiency |
+| **Tier 6: CHT, Lagrangian & Cavitation** | 18 | **Cavitating Hydrofoil (Schnerr-Sauer)** | `simpleFoam` | `constant/phaseChangeProperties` ($p_{\text{sat}} = 2338\text{ Pa}$), cavitation index $\sigma_c = 0.733$ |
 
 ---
 

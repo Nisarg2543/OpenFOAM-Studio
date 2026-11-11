@@ -50,7 +50,7 @@ def run_solver_for_case(solver_name: str, case_dir: Path) -> dict:
 def main() -> int:
     app = QCoreApplication.instance() or QCoreApplication(sys.argv)
     print("==========================================================================")
-    print("   OpenFOAM Studio — 15-Stage Progressive CFD Benchmark & Solver Suite    ")
+    print("   OpenFOAM Studio — 18-Stage Progressive CFD Benchmark & Solver Suite    ")
     print("==========================================================================\n")
 
     with tempfile.TemporaryDirectory() as tmp_dir:

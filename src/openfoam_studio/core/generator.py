@@ -946,6 +946,90 @@ MRF1
 // ************************************************************************* //
 """
 
+KINEMATIC_CLOUD_PROPERTIES_TEMPLATE = HEADER_TEMPLATE + """
+solution
+{
+    active          true;
+    coupled         false;
+    transient       true;
+    cellValueSourceCorrection off;
+
+    interpolationSchemes
+    {
+        rho             cell;
+        U               cellPoint;
+        mu              cell;
+    }
+
+    integrationSchemes
+    {
+        U               Euler;
+    }
+}
+
+constantProperties
+{
+    rho0            {{ rho_p }};
+}
+
+subModels
+{
+    particleForces
+    {
+        sphereDrag;
+        gravity;
+    }
+
+    injectionModels
+    {
+        model1
+        {
+            type            patchInjection;
+            patchName       inlet;
+            SOI             0;
+            massTotal       {{ mass_flow }};
+            parcelBasisType fixed;
+            nParticle       1;
+            parcelsPerSecond {{ parcels_per_sec }};
+            U0              (5.0 0 0);
+            sizeDistribution
+            {
+                type        fixedValue;
+                fixedValueDistribution
+                {
+                    value   {{ d_p }};
+                }
+            }
+        }
+    }
+
+    dispersionModel none;
+    patchInteractionModel standardWallInteraction;
+     standardWallInteractionCoeffs
+    {
+        type            rebound;
+    }
+}
+
+// ************************************************************************* //
+"""
+
+PHASE_CHANGE_PROPERTIES_TEMPLATE = HEADER_TEMPLATE + """
+phaseChangeTwoPhaseMixture SchnerrSauer;
+
+pSat            [1 -1 -2 0 0 0 0] {{ p_sat }};
+
+SchnerrSauerCoeffs
+{
+    n               [0 -3 0 0 0 0 0] {{ n0 }};
+    dNuc            [0 1 0 0 0 0 0] {{ d_nuc }};
+    Cc              [0 0 0 0 0 0 0] 1;
+    Cv              [0 0 0 0 0 0 0] 1;
+}
+
+// ************************************************************************* //
+"""
+
 
 class CaseGenerator:
     """Generates an entire OpenFOAM case directory."""
@@ -974,6 +1058,8 @@ class CaseGenerator:
                 "system/setFieldsDict": SET_FIELDS_DICT_TEMPLATE,
                 "constant/fvOptions": FV_OPTIONS_TEMPLATE,
                 "constant/MRFProperties": MRF_PROPERTIES_TEMPLATE,
+                "constant/kinematicCloudProperties": KINEMATIC_CLOUD_PROPERTIES_TEMPLATE,
+                "constant/phaseChangeProperties": PHASE_CHANGE_PROPERTIES_TEMPLATE,
             }),
             autoescape=select_autoescape([])
         )
@@ -1167,6 +1253,25 @@ class CaseGenerator:
                     "origin": self.model.mrf_rotation.origin,
                     "axis": self.model.mrf_rotation.axis,
                     "omega_rads": omega_rads,
+                }
+            ))
+
+        if self.model.lagrangian_cloud.enabled or self.model.geometry.domain_type == "lagrangian_particle_channel":
+            files_to_render.append((
+                "constant/kinematicCloudProperties", "dictionary", "constant", "kinematicCloudProperties", {
+                    "rho_p": self.model.lagrangian_cloud.particle_density_rho_p,
+                    "d_p": self.model.lagrangian_cloud.particle_diameter_d_p,
+                    "mass_flow": self.model.lagrangian_cloud.mass_flow_rate,
+                    "parcels_per_sec": self.model.lagrangian_cloud.parcels_per_second,
+                }
+            ))
+
+        if self.model.cavitation.enabled or self.model.geometry.domain_type == "cavitating_hydrofoil":
+            files_to_render.append((
+                "constant/phaseChangeProperties", "dictionary", "constant", "phaseChangeProperties", {
+                    "p_sat": self.model.cavitation.vapor_pressure_pv,
+                    "n0": self.model.cavitation.nuclei_density_n0,
+                    "d_nuc": 2.0 * self.model.cavitation.initial_bubble_radius_r0,
                 }
             ))
 

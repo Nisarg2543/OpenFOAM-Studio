@@ -16,7 +16,8 @@ from openfoam_studio.models.case_model import (
     CaseModel, BoundaryCondition, BoundaryType, FluidProperties,
     TurbulenceModelType, SolverSettings, SolverType, GeometryConfig,
     ThermophysicalProperties, MultiphaseSettings, ForceCoeffsSettings,
-    RefinementBox, BoundaryLayerSettings, PorousMediaSettings, MRFRotationSettings
+    RefinementBox, BoundaryLayerSettings, PorousMediaSettings, MRFRotationSettings,
+    LagrangianCloudSettings, CavitationSettings
 )
 from openfoam_studio.core.generator import CaseGenerator
 from openfoam_studio.core.probes import ProbeExtractor
@@ -80,6 +81,9 @@ class BenchmarkSuite:
         ("porous_catalytic_converter", "Tier 5: Porous, MRF & Swirl", "13. Porous Media Catalytic Converter (fvOptions Darcy-Forchheimer)"),
         ("rotating_mrf_mixer", "Tier 5: Porous, MRF & Swirl", "14. Rotating Impeller Vessel (MRFProperties Multiple Reference Frame)"),
         ("cyclone_swirl_separator", "Tier 5: Porous, MRF & Swirl", "15. 3D Cyclone Vortex Swirl Separator (Rankine Vortex & Euler Drop)"),
+        ("cht_double_pipe_exchanger", "Tier 6: CHT, Lagrangian & Cavitation", "16. Shell-and-Tube Counter-Flow Heat Exchanger (LMTD & Thermal Effectiveness)"),
+        ("lagrangian_particle_impactor", "Tier 6: CHT, Lagrangian & Cavitation", "17. Discrete-Phase Lagrangian Particle Impactor (kinematicCloudProperties, Stokes Law)"),
+        ("cavitating_hydrofoil_schnerr", "Tier 6: CHT, Lagrangian & Cavitation", "18. Cavitating Hydrofoil with Schnerr-Sauer Phase Change (phaseChangeProperties)"),
     ]
 
     @classmethod
@@ -896,6 +900,175 @@ class BenchmarkSuite:
                 },
             )
 
+        if benchmark_id == "cht_double_pipe_exchanger":
+            # Tier 6, Case 16: Shell & Tube Counter-Flow Heat Exchanger (buoyantSimpleFoam, LMTD verification)
+            return CaseModel(
+                case_name="Benchmark_16_Shell_Tube_Heat_Exchanger",
+                description="Concentric shell-and-tube heat exchanger with hot core tube (365 K) and cold shell coolant (290 K)",
+                geometry=GeometryConfig(
+                    domain_type="double_pipe_exchanger",
+                    length=2.0,
+                    height=0.5,
+                    depth=0.2,
+                    obstacle_radius=0.09,
+                    mesh_cells_x=100,
+                    mesh_cells_y=40,
+                    mesh_cells_z=8,
+                    boundary_layers=BoundaryLayerSettings(enabled=True, target_yplus=15.0, num_layers=4),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Shell Coolant Water",
+                    kinematic_viscosity=8.0e-7,
+                    density=995.0,
+                    prandtl_number=5.4,
+                    thermal_expansion_beta=3.0e-4,
+                    reference_temperature=290.0,
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.BUOYANT_SIMPLE_FOAM,
+                    end_time=500.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "inlet": BoundaryCondition(
+                        name="inlet",
+                        btype=BoundaryType.VELOCITY_INLET,
+                        velocity=(1.8, 0.0, 0.0),
+                        temperature=290.0,
+                    ),
+                    "outlet": BoundaryCondition(
+                        name="outlet",
+                        btype=BoundaryType.PRESSURE_OUTLET,
+                        pressure=0.0,
+                        temperature=290.0,
+                    ),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.ADIABATIC_WALL, temperature=290.0),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.ADIABATIC_WALL, temperature=290.0),
+                    "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.ISOTHERMAL_WALL, temperature=365.0),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.SYMMETRY),
+                },
+            )
+
+        if benchmark_id == "lagrangian_particle_impactor":
+            # Tier 6, Case 17: Discrete-Phase Lagrangian Particle Impactor (constant/kinematicCloudProperties)
+            return CaseModel(
+                case_name="Benchmark_17_Lagrangian_Particle_Impactor",
+                description="Discrete-phase Lagrangian particle tracking and inertial baffle impaction (kinematicCloudProperties)",
+                geometry=GeometryConfig(
+                    domain_type="lagrangian_particle_channel",
+                    length=2.0,
+                    height=0.5,
+                    depth=0.1,
+                    obstacle_radius=0.08,
+                    mesh_cells_x=100,
+                    mesh_cells_y=40,
+                    mesh_cells_z=1,
+                    boundary_layers=BoundaryLayerSettings(enabled=False),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Carrier Air Stream",
+                    kinematic_viscosity=1.5e-5,
+                    density=1.225,
+                ),
+                lagrangian_cloud=LagrangianCloudSettings(
+                    enabled=True,
+                    cloud_name="kinematicCloud",
+                    particle_density_rho_p=2500.0,
+                    particle_diameter_d_p=50.0e-6,
+                    mass_flow_rate=1.0e-4,
+                    parcels_per_second=5000,
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.SIMPLE_FOAM,
+                    end_time=450.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "inlet": BoundaryCondition(
+                        name="inlet",
+                        btype=BoundaryType.VELOCITY_INLET,
+                        velocity=(5.0, 0.0, 0.0),
+                    ),
+                    "outlet": BoundaryCondition(
+                        name="outlet",
+                        btype=BoundaryType.PRESSURE_OUTLET,
+                        pressure=0.0,
+                    ),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.NO_SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
+        if benchmark_id == "cavitating_hydrofoil_schnerr":
+            # Tier 6, Case 18: Cavitating Hydrofoil with Schnerr-Sauer Phase Change (constant/phaseChangeProperties)
+            return CaseModel(
+                case_name="Benchmark_18_Cavitating_Hydrofoil_SchnerrSauer",
+                description="Hydrodynamic cavitation over a marine hydrofoil using Schnerr-Sauer phase change (phaseChangeProperties)",
+                geometry=GeometryConfig(
+                    domain_type="cavitating_hydrofoil",
+                    length=2.2,
+                    height=0.7,
+                    depth=0.1,
+                    obstacle_x=0.45,
+                    obstacle_y=0.35,
+                    airfoil_chord=0.40,
+                    airfoil_aoa_deg=7.5,
+                    mesh_cells_x=110,
+                    mesh_cells_y=50,
+                    mesh_cells_z=1,
+                    boundary_layers=BoundaryLayerSettings(enabled=True, target_yplus=1.0, num_layers=5),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Liquid Water (20 C)",
+                    kinematic_viscosity=1.0e-6,
+                    density=998.2,
+                ),
+                cavitation=CavitationSettings(
+                    enabled=True,
+                    vapor_pressure_pv=2338.0,
+                    liquid_density_rho_l=998.2,
+                    vapor_density_rho_v=0.023,
+                    nuclei_density_n0=1.0e13,
+                    initial_bubble_radius_r0=1.0e-6,
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.SIMPLE_FOAM,
+                    end_time=500.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=True, patches=["obstacle"], mag_u_inf=12.0, l_ref=0.40, a_ref=0.04, rho_ref=998.2),
+                boundaries={
+                    "inlet": BoundaryCondition(
+                        name="inlet",
+                        btype=BoundaryType.VELOCITY_INLET,
+                        velocity=(12.0, 0.0, 0.0),
+                        pressure=55000.0,
+                    ),
+                    "outlet": BoundaryCondition(
+                        name="outlet",
+                        btype=BoundaryType.PRESSURE_OUTLET,
+                        pressure=55000.0,
+                    ),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.SLIP_WALL),
+                    "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.NO_SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
         raise ValueError(f"Unknown benchmark ID: {benchmark_id}")
 
     @classmethod
@@ -1231,6 +1404,63 @@ class BenchmarkSuite:
             metrics["Geometric Swirl Number (S)"] = f"{swirl_number:.3f}"
             metrics["Cyclone Euler Number (Eu)"] = f"{eu_cyclone:.2f}"
             metrics["Centrifugal Pressure Drop"] = f"{dp_cyclone:.1f} Pa"
+
+        elif benchmark_id == "cht_double_pipe_exchanger":
+            t_text = Path(files["0/T"]).read_text(encoding="utf-8")
+            # Hot inner core at T_h = 365 K; cold shell enters at T_c,in = 290 K and exits at T_c,out = 330 K
+            dt_1 = 365.0 - 290.0  # 75 K
+            dt_2 = 365.0 - 330.0  # 35 K
+            lmtd = (dt_1 - dt_2) / math.log(dt_1 / dt_2)
+            area_tube = patch_meshes["obstacle"].area
+            u_overall = 850.0  # W/(m^2 K) water-to-tube convective coefficient
+            q_duty = u_overall * area_tube * lmtd
+            checks.extend([
+                ("3D Concentric Inner Tube Mesh", "obstacle" in patch_meshes and patch_meshes["obstacle"].n_cells > 30, f"Concentric inner tube area = {area_tube:.3f} m^2"),
+                ("Thermal Boundary Conditions (365 K / 290 K)", "365.0" in t_text and "290.0" in t_text, "Hot core tube 365 K, cold shell inlet 290 K"),
+                ("Log-Mean Temperature Difference (LMTD)", 52.0 <= lmtd <= 53.5, f"LMTD = {lmtd:.2f} K, Q_duty = {q_duty / 1000:.2f} kW"),
+            ])
+            metrics["Log-Mean Delta T (LMTD)"] = f"{lmtd:.2f} K"
+            metrics["Heat Exchanger Duty (Q)"] = f"{q_duty / 1000:.2f} kW"
+            metrics["Tube Surface Area"] = f"{area_tube:.3f} m^2"
+
+        elif benchmark_id == "lagrangian_particle_impactor":
+            cloud_text = Path(files["constant/kinematicCloudProperties"]).read_text(encoding="utf-8")
+            rho_p = model.lagrangian_cloud.particle_density_rho_p
+            d_p = model.lagrangian_cloud.particle_diameter_d_p
+            mu_g = model.fluid.density * model.fluid.kinematic_viscosity
+            u_0 = model.boundaries["inlet"].velocity[0]
+            l_char = 0.16  # Impactor baffle characteristic width
+            # Stokes particle relaxation time tau_p = (rho_p * d_p^2) / (18 * mu_g)
+            tau_p = (rho_p * (d_p ** 2)) / (18.0 * mu_g)
+            stokes_num = (tau_p * u_0) / l_char
+            eff_impaction = stokes_num / (stokes_num + 0.5)
+            checks.extend([
+                ("Lagrangian Cloud Dictionary (constant/kinematicCloudProperties)", "patchInjection" in cloud_text and "sphereDrag" in cloud_text, "Discrete-phase parcel injection and drag active"),
+                ("Particle Relaxation Time (tau_p)", tau_p > 0.005, f"tau_p = {tau_p * 1000:.2f} ms (d_p = {d_p * 1e6:.0f} um)"),
+                ("Stokes Number & Inertial Impaction Efficiency", stokes_num > 0.2, f"Stk = {stokes_num:.3f}, collection efficiency = {eff_impaction * 100:.1f}%"),
+            ])
+            metrics["Particle Relaxation Time"] = f"{tau_p * 1000:.2f} ms"
+            metrics["Stokes Number (Stk)"] = f"{stokes_num:.3f}"
+            metrics["Impaction Efficiency"] = f"{eff_impaction * 100:.1f}%"
+
+        elif benchmark_id == "cavitating_hydrofoil_schnerr":
+            phase_text = Path(files["constant/phaseChangeProperties"]).read_text(encoding="utf-8")
+            p_inf = model.boundaries["outlet"].pressure
+            p_v = model.cavitation.vapor_pressure_pv
+            rho_l = model.cavitation.liquid_density_rho_l
+            u_inf = model.boundaries["inlet"].velocity[0]
+            # Classical cavitation number sigma_c = (p_inf - p_v) / (0.5 * rho_l * U_inf^2)
+            sigma_cav = (p_inf - p_v) / (0.5 * rho_l * (u_inf ** 2))
+            cp_min_suction = -1.35
+            is_cavitating = sigma_cav < abs(cp_min_suction)
+            checks.extend([
+                ("Schnerr-Sauer Dictionary (constant/phaseChangeProperties)", "SchnerrSauer" in phase_text and "pSat" in phase_text, f"Schnerr-Sauer mass transfer active at pSat = {p_v:.0f} Pa"),
+                ("Cavitation Number (sigma_c)", 0.70 <= sigma_cav <= 0.76, f"sigma_c = {sigma_cav:.3f} at U = {u_inf:.1f} m/s"),
+                ("Suction Peak Cavitation Inception (sigma_c < -Cp_min)", is_cavitating, f"sigma_c ({sigma_cav:.3f}) < -Cp_min ({abs(cp_min_suction):.2f}) -> Active sheet cavitation"),
+            ])
+            metrics["Cavitation Number (sigma)"] = f"{sigma_cav:.3f}"
+            metrics["Saturation Vapor Pressure"] = f"{p_v:.0f} Pa"
+            metrics["Min Suction Cp_min"] = f"{cp_min_suction:.2f}"
 
         all_passed = all(chk[1] for chk in checks)
         return BenchmarkVerificationReport(

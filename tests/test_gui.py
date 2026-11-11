@@ -113,12 +113,15 @@ class TestGUIWidgets(unittest.TestCase):
             "porous_catalytic_converter",
             "rotating_mrf_mixer",
             "cyclone_swirl_separator",
+            "cht_double_pipe_exchanger",
+            "lagrangian_particle_impactor",
+            "cavitating_hydrofoil_schnerr",
         ]:
             win.action_load_and_verify_benchmark(b_id)
             self.assertIn("VERIFIED (100% Passed)", win.diagnostics_view.toPlainText())
 
-        # Test ParaView & ParaView+ 3D Post-Processing filters (Slice, Clip Volume, Iso-Surface, Vector Glyphs, Vorticity, Q-Criterion, p0, Cp, Threshold)
-        for mode_idx in [2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17]:
+        # Test ParaView & ParaView+ 3D Post-Processing filters (Slice, Clip Volume, Iso-Surface, Vector Glyphs, Vorticity, Q-Criterion, p0, Cp, Threshold, Warp)
+        for mode_idx in [2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18]:
             win.viewport.mode_combo.setCurrentIndex(mode_idx)
         win.viewport.axis_combo.setCurrentIndex(1)  # X-Plane
         win.viewport.slice_slider.setValue(65)
