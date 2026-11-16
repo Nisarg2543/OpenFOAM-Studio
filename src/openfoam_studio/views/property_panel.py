@@ -12,6 +12,7 @@ from openfoam_studio.models.case_model import (
 )
 from openfoam_studio.core.units import Units, UnitCategory
 from openfoam_studio.core.commands import CommandStack, ModifyBoundaryCommand, ModifyFluidCommand
+from openfoam_studio.core.benchmarks import BenchmarkSuite
 
 
 class PropertyPanel(QWidget):
@@ -267,8 +268,7 @@ class PropertyPanel(QWidget):
 
         def on_dtype_changed(idx):
             new_dtype = dtype_combo.currentData()
-            geom.domain_type = new_dtype
-            self.current_model.sync_boundaries_for_domain()
+            BenchmarkSuite.apply_domain_preset(self.current_model, new_dtype)
             self.model_modified.emit()
             self.show_node_properties("geometry", "domain")
 

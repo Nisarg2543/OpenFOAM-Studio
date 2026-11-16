@@ -186,7 +186,12 @@ class Viewport3D(QWidget):
         # Render individual patches with designated colors
         for name, patch_mesh in patches.items():
             color = self.PATCH_COLORS.get(name, "#B0BEC5")
-            opacity = 0.22 if name == "frontAndBack" else 0.88
+            if name == "frontAndBack":
+                opacity = 0.08
+            elif name in ("obstacle", "stepWall", "inletBranch"):
+                opacity = 1.0
+            else:
+                opacity = 0.35
             actor = self.plotter.add_mesh(
                 patch_mesh,
                 color=color,
@@ -246,7 +251,12 @@ class Viewport3D(QWidget):
         if index == 0:  # Patches
             for name, patch_mesh in self.patch_meshes.items():
                 color = self.PATCH_COLORS.get(name, "#B0BEC5")
-                opacity = 0.22 if name == "frontAndBack" else 0.88
+                if name == "frontAndBack":
+                    opacity = 0.08
+                elif name in ("obstacle", "stepWall", "inletBranch"):
+                    opacity = 1.0
+                else:
+                    opacity = 0.35
                 actor = self.plotter.add_mesh(
                     patch_mesh,
                     color=color,

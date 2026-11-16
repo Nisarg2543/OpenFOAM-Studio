@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtWidgets import (
     QMainWindow, QDockWidget, QTextEdit, QToolBar, QStatusBar,
     QMessageBox, QFileDialog, QTabWidget, QWidget, QVBoxLayout, QHBoxLayout,
-    QPushButton, QLabel, QMenuBar, QMenu
+    QPushButton, QLabel, QMenuBar, QMenu, QComboBox
 )
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QAction, QFont, QKeySequence
@@ -128,10 +128,11 @@ class MainWindow(QMainWindow):
         self._init_menu_bar()
         self._init_connections()
 
-        # Initial populate
+        # Initial populate — start on Geometry & Domain so user can switch presets immediately
         self.model_tree.populate_from_model(self.case_model)
         self.property_panel.set_model(self.case_model)
-        self.property_panel.show_node_properties("boundary", "inlet")
+        self.property_panel.show_node_properties("geometry", "domain")
+        self._sync_case_combo_to_model()
 
     def _init_ui(self):
         # Give the bottom-left corner to the Left Dock Area so the left panel (Model Builder + Settings)
@@ -214,7 +215,7 @@ class MainWindow(QMainWindow):
         btn_diag_sweep.clicked.connect(self.action_run_parametric_sweep)
         diag_toolbar.addWidget(btn_diag_sweep)
 
-        btn_diag_bench = QPushButton("Verify All 18 CFD Benchmarks")
+        btn_diag_bench = QPushButton("Verify All 24 CFD Benchmarks")
         btn_diag_bench.clicked.connect(self.action_verify_all_benchmarks)
         diag_toolbar.addWidget(btn_diag_bench)
 
@@ -382,6 +383,17 @@ class MainWindow(QMainWindow):
         toolbar.setIconSize(QSize(18, 18))
         self.addToolBar(Qt.TopToolBarArea, toolbar)
 
+        toolbar.addWidget(QLabel(" Study Case: "))
+        self.case_combo = QComboBox()
+        self.case_combo.setMinimumWidth(260)
+        self.case_combo.setToolTip("Switch between 24 canonical OpenFOAM CFD cases & geometries")
+        for b_id, _, b_title in BenchmarkSuite.BENCHMARK_LIST:
+            self.case_combo.addItem(b_title, b_id)
+        self.case_combo.currentIndexChanged.connect(self._on_toolbar_case_selected)
+        toolbar.addWidget(self.case_combo)
+
+        toolbar.addSeparator()
+
         action_gen = QAction("⚡ Generate Dictionaries", self)
         action_gen.setToolTip("Export 0/, constant/, system/ OpenFOAM dictionaries")
         action_gen.triggered.connect(self.action_generate_case)
@@ -441,13 +453,31 @@ class MainWindow(QMainWindow):
             elif key == "streamlines":
                 self.viewport.mode_combo.setCurrentIndex(4)
 
+    def _sync_case_combo_to_model(self):
+        """Sync the toolbar Study Case dropdown to the active domain_type without triggering a reload."""
+        if not hasattr(self, "case_combo"):
+            return
+        b_id = BenchmarkSuite.DOMAIN_TO_BENCHMARK.get(self.case_model.geometry.domain_type)
+        if not b_id:
+            return
+        idx = self.case_combo.findData(b_id)
+        if idx >= 0 and self.case_combo.currentIndex() != idx:
+            self.case_combo.blockSignals(True)
+            self.case_combo.setCurrentIndex(idx)
+            self.case_combo.blockSignals(False)
+
+    def _on_toolbar_case_selected(self, idx: int):
+        b_id = self.case_combo.itemData(idx)
+        if b_id:
+            self.action_load_and_verify_benchmark(b_id)
+
     def _load_model_into_ui(self):
         """Synchronize the active CaseModel across the tree, property panel, 3D viewport, and toolbar."""
         self.property_panel.set_model(self.case_model)
         self.model_tree.populate_from_model(self.case_model)
         self.viewport.rebuild_scene_from_model(self.case_model)
-        first_patch = next(iter(self.case_model.boundaries.keys()), "inlet")
-        self.property_panel.show_node_properties("boundary", first_patch)
+        self.property_panel.show_node_properties("geometry", "domain")
+        self._sync_case_combo_to_model()
         inlet_bc = self.case_model.boundaries.get("inlet") or self.case_model.boundaries.get("topWall")
         u_in = abs(inlet_bc.velocity[0]) if inlet_bc else 1.0
         self.probe_plot.set_domain_params(
@@ -463,6 +493,7 @@ class MainWindow(QMainWindow):
     def _on_model_modified(self):
         self.viewport.rebuild_scene_from_model(self.case_model)
         self.model_tree.populate_from_model(self.case_model)
+        self._sync_case_combo_to_model()
         inlet_bc = self.case_model.boundaries.get("inlet") or self.case_model.boundaries.get("topWall")
         u_in = abs(inlet_bc.velocity[0]) if inlet_bc else 1.0
         self.probe_plot.set_domain_params(
@@ -497,9 +528,7 @@ class MainWindow(QMainWindow):
         """Create a fresh default case."""
         self.case_model = CaseModel()
         self.current_project_file = None
-        self.property_panel.set_model(self.case_model)
-        self.model_tree.populate_from_model(self.case_model)
-        self.viewport.rebuild_scene_from_model(self.case_model)
+        self._load_model_into_ui()
         self.status_bar.showMessage("Created new OpenFOAM study.")
 
     def action_save_project(self):

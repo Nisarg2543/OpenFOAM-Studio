@@ -147,6 +147,16 @@ class TestGUIWidgets(unittest.TestCase):
         win.action_generate_engineering_dossier()
         self.assertIn("Engineering Dossier Generated & Saved", win.diagnostics_view.toPlainText())
 
+        # Test toolbar Study Case combo switching updates geometry & viewport
+        win.case_combo.setCurrentIndex(0)  # lid_driven_cavity
+        self.assertEqual(win.case_model.geometry.domain_type, "square_cavity")
+        self.assertAlmostEqual(win.case_model.geometry.length, 1.0)
+        self.assertAlmostEqual(win.case_model.geometry.height, 1.0)
+        win.case_combo.setCurrentIndex(7)  # naca0012_airfoil
+        self.assertEqual(win.case_model.geometry.domain_type, "naca_airfoil")
+        self.assertAlmostEqual(win.case_model.geometry.length, 2.2)
+        self.assertIn("obstacle", win.viewport.patch_meshes)
+
 
 if __name__ == "__main__":
     unittest.main()

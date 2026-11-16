@@ -59,12 +59,29 @@ class ModelTreeWidget(QWidget):
         root.setExpanded(True)
 
         # 1. Geometry
-        geom_node = QTreeWidgetItem(root, ["📐 Geometry & Domain"])
+        g = model.geometry
+        geom_node = QTreeWidgetItem(root, [f"📐 Geometry ({g.domain_type})"])
         geom_node.setData(0, Qt.UserRole, ("geometry", "domain"))
-        geom_dim = QTreeWidgetItem(geom_node, [f"Channel ({model.geometry.length}m × {model.geometry.height}m)"])
+        geom_dim = QTreeWidgetItem(geom_node, [f"Domain ({g.length:.2f}m × {g.height:.2f}m × {g.depth:.2f}m)"])
         geom_dim.setData(0, Qt.UserRole, ("geometry", "domain"))
-        geom_obs = QTreeWidgetItem(geom_node, [f"Obstacle (r = {model.geometry.obstacle_radius}m)"])
-        geom_obs.setData(0, Qt.UserRole, ("geometry", "obstacle"))
+        if g.domain_type in ("naca_airfoil", "cavitating_hydrofoil", "dynamic_pitching_foil"):
+            feat_label = f"Foil (c={g.airfoil_chord:.2f}m, α={g.airfoil_aoa_deg:.1f}°)"
+        elif g.domain_type == "ahmed_body":
+            feat_label = f"Ahmed Body (slant={g.ahmed_slant_deg:.1f}°)"
+        elif g.domain_type == "backward_facing_step":
+            feat_label = f"Step (H={g.step_height:.2f}m)"
+        elif g.domain_type in ("venturi_nozzle", "non_newtonian_stenosis"):
+            feat_label = f"Throat Ratio (β={g.throat_ratio:.2f})"
+        elif g.domain_type == "heatsink_cooling":
+            feat_label = f"Cooling Fins ({g.num_fins} fins)"
+        elif g.domain_type == "supersonic_wedge":
+            feat_label = f"Wedge Ramp (θ={g.wedge_angle_deg:.1f}°)"
+        elif g.obstacle_radius > 0:
+            feat_label = f"Obstacle (r={g.obstacle_radius:.3f}m)"
+        else:
+            feat_label = "Internal Duct / Cavity"
+        geom_obs = QTreeWidgetItem(geom_node, [feat_label])
+        geom_obs.setData(0, Qt.UserRole, ("geometry", "domain"))
         geom_node.setExpanded(True)
 
         # 2. Mesh

@@ -94,6 +94,65 @@ class BenchmarkSuite:
         ("non_newtonian_blood_stenosis", "Tier 8: MHD, Radiation & Non-Newtonian", "24. Non-Newtonian Arterial Stenosis Hemodynamics (BirdCarreau Rheology)"),
     ]
 
+    DOMAIN_TO_BENCHMARK: Dict[str, str] = {
+        "channel_with_obstacle": "cylinder_crossflow",
+        "naca_airfoil": "naca0012_airfoil",
+        "ahmed_body": "ahmed_body_aero",
+        "backward_facing_step": "backward_facing_step",
+        "venturi_nozzle": "venturi_nozzle_flow",
+        "t_junction_mixer": "t_junction_mixing",
+        "heatsink_cooling": "heatsink_cooling",
+        "supersonic_wedge": "supersonic_wedge",
+        "square_cavity": "lid_driven_cavity",
+        "poiseuille_channel": "poiseuille_channel",
+        "buoyant_cavity": "buoyant_cavity",
+        "dam_break_cavity": "dam_break_vof",
+        "porous_plug_channel": "porous_catalytic_converter",
+        "rotating_mrf_mixer": "rotating_mrf_mixer",
+        "cyclone_swirl_separator": "cyclone_swirl_separator",
+        "double_pipe_exchanger": "cht_double_pipe_exchanger",
+        "lagrangian_particle_channel": "lagrangian_particle_impactor",
+        "cavitating_hydrofoil": "cavitating_hydrofoil_schnerr",
+        "acoustic_prism_channel": "acoustic_cavity_curle",
+        "dynamic_pitching_foil": "dynamic_mesh_oscillating_wing",
+        "flameholder_combustor": "reacting_premixed_combustor",
+        "mhd_hartmann_channel": "mhd_hartmann_duct_flow",
+        "radiative_furnace_enclosure": "radiative_furnace_p1",
+        "non_newtonian_stenosis": "non_newtonian_blood_stenosis",
+    }
+
+    @classmethod
+    def apply_domain_preset(cls, target_model: CaseModel, domain_type: str) -> CaseModel:
+        """Update target_model in-place with canonical geometry, fluid, solver, and BC defaults for domain_type."""
+        b_id = cls.DOMAIN_TO_BENCHMARK.get(domain_type)
+        if not b_id:
+            target_model.geometry.domain_type = domain_type
+            target_model.sync_boundaries_for_domain()
+            return target_model
+
+        preset = cls.create_benchmark_model(b_id)
+        target_model.case_name = preset.case_name
+        target_model.description = preset.description
+        target_model.geometry = preset.geometry
+        target_model.fluid = preset.fluid
+        target_model.thermophysical = preset.thermophysical
+        target_model.multiphase = preset.multiphase
+        target_model.porous_media = preset.porous_media
+        target_model.mrf_rotation = preset.mrf_rotation
+        target_model.lagrangian_cloud = preset.lagrangian_cloud
+        target_model.cavitation = preset.cavitation
+        target_model.acoustics = preset.acoustics
+        target_model.dynamic_mesh = preset.dynamic_mesh
+        target_model.combustion = preset.combustion
+        target_model.mhd = preset.mhd
+        target_model.radiation = preset.radiation
+        target_model.non_newtonian = preset.non_newtonian
+        target_model.turbulence_model = preset.turbulence_model
+        target_model.solver_settings = preset.solver_settings
+        target_model.force_coeffs = preset.force_coeffs
+        target_model.boundaries = preset.boundaries
+        return target_model
+
     @classmethod
     def create_benchmark_model(cls, benchmark_id: str) -> CaseModel:
         """Construct a pre-configured CaseModel for one of the 7 canonical CFD benchmarks."""
