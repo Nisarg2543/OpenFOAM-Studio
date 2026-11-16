@@ -119,12 +119,15 @@ class TestGUIWidgets(unittest.TestCase):
             "acoustic_cavity_curle",
             "dynamic_mesh_oscillating_wing",
             "reacting_premixed_combustor",
+            "mhd_hartmann_duct_flow",
+            "radiative_furnace_p1",
+            "non_newtonian_blood_stenosis",
         ]:
             win.action_load_and_verify_benchmark(b_id)
             self.assertIn("VERIFIED (100% Passed)", win.diagnostics_view.toPlainText())
 
-        # Test ParaView & ParaView+ 3D Post-Processing filters (Slice, Clip Volume, Iso-Surface, Vector Glyphs, Vorticity, Q-Criterion, p0, Cp, Threshold, Warp, Helicity Ribbons)
-        for mode_idx in [2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]:
+        # Test ParaView & ParaView+ 3D Post-Processing filters (Slice, Clip Volume, Iso-Surface, Vector Glyphs, Vorticity, Q-Criterion, p0, Cp, Threshold, Warp, Helicity Ribbons, Wall Shear, Eddy Viscosity Ratio)
+        for mode_idx in [2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]:
             win.viewport.mode_combo.setCurrentIndex(mode_idx)
         win.viewport.axis_combo.setCurrentIndex(1)  # X-Plane
         win.viewport.slice_slider.setValue(65)

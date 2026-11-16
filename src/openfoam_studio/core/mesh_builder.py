@@ -137,7 +137,7 @@ class MeshBuilder:
         back = pv.Plane(center=(L / 2, H / 2, 0), direction=(0, 0, -1), i_size=L, j_size=H)
         front_and_back = front.merge(back)
 
-        if config.domain_type in ("square_cavity", "buoyant_cavity", "dam_break_cavity"):
+        if config.domain_type in ("square_cavity", "buoyant_cavity", "dam_break_cavity", "radiative_furnace_enclosure"):
             patch_meshes = {
                 "leftWall": left_or_inlet,
                 "rightWall": right_or_outlet,
@@ -222,7 +222,7 @@ class MeshBuilder:
                 "topWall": top_merged,
                 "frontAndBack": front_and_back,
             }
-        elif config.domain_type == "venturi_nozzle":
+        elif config.domain_type in ("venturi_nozzle", "non_newtonian_stenosis"):
             nx_pts = 50
             xs = np.linspace(0.0, L, nx_pts)
             constrict = (1.0 - config.throat_ratio) * 0.5 * H * np.exp(-((xs - 0.5 * L) / (0.18 * L)) ** 2)
@@ -364,7 +364,7 @@ class MeshBuilder:
                 "obstacle": holder,
                 "frontAndBack": front_and_back,
             }
-        elif config.domain_type == "poiseuille_channel" or r <= 0.0:
+        elif config.domain_type in ("poiseuille_channel", "mhd_hartmann_channel") or r <= 0.0:
             patch_meshes = {
                 "inlet": left_or_inlet,
                 "outlet": right_or_outlet,

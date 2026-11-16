@@ -474,9 +474,21 @@ regions
 """
 
 TRANSPORT_PROPERTIES_TEMPLATE = HEADER_TEMPLATE + """
+{% if non_newtonian %}
+transportModel  BirdCarreau;
+
+BirdCarreauCoeffs
+{
+    nu0             [0 2 -1 0 0 0 0] {{ nu0 }};
+    nuInf           [0 2 -1 0 0 0 0] {{ nu_inf }};
+    k               [0 0 1 0 0 0 0] {{ k_carreau }};
+    n               [0 0 0 0 0 0 0] {{ n_carreau }};
+}
+{% else %}
 transportModel  Newtonian;
 
 nu              [0 2 -1 0 0 0 0] {{ nu }};
+{% endif %}
 
 // ************************************************************************* //
 """
@@ -749,7 +761,7 @@ boundary
         );
     }
 );
-{% elif domain_type in ("square_cavity", "buoyant_cavity", "dam_break_cavity", "rotating_mrf_mixer") %}
+{% elif domain_type in ("square_cavity", "buoyant_cavity", "dam_break_cavity", "rotating_mrf_mixer", "radiative_furnace_enclosure") %}
 vertices
 (
     (0 0 0)
@@ -1092,6 +1104,39 @@ GulderCoeffs
 // ************************************************************************* //
 """
 
+ELECTROMAGNETIC_PROPERTIES_TEMPLATE = HEADER_TEMPLATE + """
+sigma           [ -1 -3 3 0 0 2 0 ] {{ sigma_e }};
+
+B0              [ 1 0 -2 0 0 -1 0 ] (0 {{ b0 }} 0);
+
+mu0             [ 1 1 -2 0 0 -2 0 ] {{ mu0 }};
+
+// ************************************************************************* //
+"""
+
+RADIATION_PROPERTIES_TEMPLATE = HEADER_TEMPLATE + """
+radiation       on;
+
+radiationModel  {{ rad_model }};
+
+solverFreq      1;
+
+absorptionEmissionModel constantAbsorptionEmission;
+
+constantAbsorptionEmissionCoeffs
+{
+    absorptivity    [0 -1 0 0 0 0 0] {{ kappa }};
+    emissivity      [0 -1 0 0 0 0 0] {{ kappa }};
+    E               [1 -1 -3 0 0 0 0] 0;
+}
+
+scatterModel    none;
+
+sootModel       none;
+
+// ************************************************************************* //
+"""
+
 
 class CaseGenerator:
     """Generates an entire OpenFOAM case directory."""
@@ -1125,6 +1170,8 @@ class CaseGenerator:
                 "constant/acousticsProperties": ACOUSTICS_PROPERTIES_TEMPLATE,
                 "constant/dynamicMeshDict": DYNAMIC_MESH_DICT_TEMPLATE,
                 "constant/combustionProperties": COMBUSTION_PROPERTIES_TEMPLATE,
+                "constant/electromagneticProperties": ELECTROMAGNETIC_PROPERTIES_TEMPLATE,
+                "constant/radiationProperties": RADIATION_PROPERTIES_TEMPLATE,
             }),
             autoescape=select_autoescape([])
         )
@@ -1175,7 +1222,12 @@ class CaseGenerator:
                 "p_internal": 0.0
             }),
             ("constant/transportProperties", "dictionary", "constant", "transportProperties", {
-                "nu": self.model.fluid.kinematic_viscosity
+                "nu": self.model.fluid.kinematic_viscosity,
+                "non_newtonian": self.model.non_newtonian.enabled or self.model.geometry.domain_type == "non_newtonian_stenosis",
+                "nu0": self.model.non_newtonian.nu0,
+                "nu_inf": self.model.non_newtonian.nu_inf,
+                "k_carreau": self.model.non_newtonian.relaxation_time_k,
+                "n_carreau": self.model.non_newtonian.power_index_n,
             }),
             ("constant/turbulenceProperties", "dictionary", "constant", "turbulenceProperties", {
                 "is_turbulent": is_turbulent,
@@ -1366,6 +1418,23 @@ class CaseGenerator:
                     "fuel": self.model.combustion.fuel_name,
                     "phi": self.model.combustion.equivalence_ratio_phi,
                     "sl": self.model.combustion.laminar_flame_speed_sl,
+                }
+            ))
+
+        if self.model.mhd.enabled or self.model.geometry.domain_type == "mhd_hartmann_channel":
+            files_to_render.append((
+                "constant/electromagneticProperties", "dictionary", "constant", "electromagneticProperties", {
+                    "sigma_e": self.model.mhd.electrical_conductivity_sigma,
+                    "b0": self.model.mhd.magnetic_field_b0,
+                    "mu0": self.model.mhd.magnetic_permeability_mu0,
+                }
+            ))
+
+        if self.model.radiation.enabled or self.model.geometry.domain_type == "radiative_furnace_enclosure":
+            files_to_render.append((
+                "constant/radiationProperties", "dictionary", "constant", "radiationProperties", {
+                    "rad_model": self.model.radiation.model_name,
+                    "kappa": self.model.radiation.absorption_coeff_kappa,
                 }
             ))
 

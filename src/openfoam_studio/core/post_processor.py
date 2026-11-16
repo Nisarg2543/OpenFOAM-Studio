@@ -72,9 +72,19 @@ class PostProcessingEngine:
         strain_proxy = 0.55 * np.mean(vort)
         q_crit = 0.5 * (vort ** 2 - strain_proxy ** 2)
 
+        # Effective kinematic viscosity & Eddy Viscosity Ratio (nut / nu)
+        nu_mol = max(model.fluid.kinematic_viscosity, 1e-9)
+        l_turb = 0.07 * model.geometry.height
+        nut_field = (0.09 ** 0.75) * (l_turb ** 2) * vort
+        nut_ratio = nut_field / nu_mol
+        # Shear stress magnitude tau = rho * (nu + 0.15 * nut) * |omega|
+        tau_w = rho * (nu_mol + 0.15 * nut_field) * vort
+
         grid["Total Pressure p0 [Pa]"] = p_total
         grid["Pressure Coefficient Cp [-]"] = cp_field
         grid["Q-Criterion [1/s^2]"] = q_crit
+        grid["Eddy Viscosity Ratio nut/nu [-]"] = nut_ratio
+        grid["Wall Shear Stress tau_w [Pa]"] = tau_w
         return grid
 
     @classmethod

@@ -71,6 +71,8 @@ class Viewport3D(QWidget):
             "ParaView+ 3D Threshold Volume (High-Speed Core)",
             "ParaView+ 3D Warp By Scalar (Elevation Surface)",
             "ParaView+ 3D Helicity & Swirl Ribbons (U . curl U)",
+            "ParaView+ 3D Wall Shear Stress (tau_w) Surface",
+            "ParaView+ Eddy Viscosity Ratio (nut / nu) Slice",
         ])
         self.mode_combo.currentIndexChanged.connect(self._on_display_mode_changed)
         toolbar_top.addWidget(self.mode_combo)
@@ -335,6 +337,12 @@ class Viewport3D(QWidget):
 
         elif index == 19:  # ParaView+ 3D Helicity & Swirl Ribbons (U . curl U)
             self._display_paraview_helicity_ribbons()
+
+        elif index == 20:  # ParaView+ 3D Wall Shear Stress (tau_w) Surface
+            self._display_paraview_wall_shear_surface()
+
+        elif index == 21:  # ParaView+ Eddy Viscosity Ratio (nut / nu) Slice
+            self._display_synthetic_cfd_results(field="nut_ratio")
 
         if not preserve_camera:
             self.plotter.reset_camera()
@@ -622,6 +630,30 @@ class Viewport3D(QWidget):
             t_field[mask_holder] = 2150.0
             p_field = 0.5 * rho * (u_in**2) * (1.0 - xn - 0.35 * progress_c)
 
+        elif dom_type == "mhd_hartmann_channel":
+            # Benchmark 22: MHD Hartmann flattened core velocity profile u(y)/U = Ha/(Ha-tanh(Ha))*(1 - cosh(Ha*y/a)/cosh(Ha))
+            ha_eff = 12.0  # Scaled for smooth 3D grid resolution
+            y_norm = 2.0 * yn - 1.0
+            u_x = u_in * (ha_eff / (ha_eff - np.tanh(ha_eff))) * (1.0 - np.cosh(ha_eff * y_norm) / np.cosh(ha_eff))
+            p_field = 2500.0 * (1.0 - xn)
+
+        elif dom_type == "radiative_furnace_enclosure":
+            # Benchmark 23: High-temperature 1200 K -> 400 K P1 radiative furnace enclosure
+            t_field = 1200.0 - 800.0 * (xn ** 0.78) + 35.0 * np.sin(np.pi * xn) * np.cos(np.pi * yn)
+            u_x = 0.85 * np.sin(np.pi * xn) * np.cos(np.pi * yn)
+            u_y = 0.85 * np.cos(np.pi * xn) * np.sin(np.pi * yn)
+            p_field = -rho * 9.81 * yy
+
+        elif dom_type == "non_newtonian_stenosis":
+            # Benchmark 24: Non-Newtonian Bird-Carreau arterial stenosis throat jet
+            beta = max(g.throat_ratio, 0.25)
+            area_profile = 1.0 - (1.0 - beta) * np.exp(-((xn - 0.5) / 0.16) ** 2)
+            y_center = np.abs(2.0 * yn - 1.0) / np.maximum(area_profile, 0.15)
+            inside = y_center <= 1.0
+            # Blunted power-law / Carreau profile (n = 0.22 -> exponent (n+1)/n ~ 5.5)
+            u_x = np.where(inside, (u_in / np.maximum(area_profile, 0.15)) * 1.22 * (1.0 - (np.minimum(y_center, 1.0) ** 4.5)), 0.0)
+            p_field = 0.5 * rho * (u_in**2 - u_x**2)
+
         else:
             # Benchmark 3: Flow around circular cylinder
             dx = xx - ox
@@ -707,6 +739,7 @@ class Viewport3D(QWidget):
             "Vorticity": ("Vorticity [1/s]", "viridis", "Spanwise Vorticity Magnitude (1/s)"),
             "p0": ("Total Pressure p0 [Pa]", "plasma", "Stagnation / Total Pressure p0 (Pa)"),
             "Cp": ("Pressure Coefficient Cp [-]", "coolwarm", "Pressure Coefficient Cp (-)"),
+            "nut_ratio": ("Eddy Viscosity Ratio nut/nu [-]", "inferno", "Turbulent Eddy Viscosity Ratio nut/nu (-)"),
         }
         scalar_name, default_cmap, bar_title = field_map.get(field, field_map["U"])
         cmap = self._resolve_colormap(default_cmap)
@@ -875,6 +908,25 @@ class Viewport3D(QWidget):
             )
         if "obstacle" in self.patch_meshes:
             self.plotter.add_mesh(self.patch_meshes["obstacle"], color="#FFD54F", opacity=0.9)
+        self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
+
+    def _display_paraview_wall_shear_surface(self):
+        """Render ParaView+ 3D Wall Shear Stress (tau_w) mapped onto wet boundary surfaces."""
+        vol = self._build_3d_solution_volume()
+        cmap = self._resolve_colormap("inferno")
+        for p_name, p_mesh in self.patch_meshes.items():
+            if p_name in ("frontAndBack", "inlet", "outlet"):
+                continue
+            sampled = p_mesh.sample(vol)
+            self.plotter.add_mesh(
+                sampled,
+                scalars="Wall Shear Stress tau_w [Pa]",
+                cmap=cmap,
+                opacity=0.92,
+                show_edges=self.chk_edges.isChecked(),
+                show_scalar_bar=(p_name in ("bottomWall", "obstacle")),
+                scalar_bar_args={"title": "3D Wall Shear Stress tau_w (Pa)"},
+            )
         self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
 
     def _display_paraview_vector_glyphs(self):

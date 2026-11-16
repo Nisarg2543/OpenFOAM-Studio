@@ -252,6 +252,9 @@ class PropertyPanel(QWidget):
             ("acoustic_prism_channel", "Aeroacoustics (Curle): Dipole Vortex-Shedding Sound"),
             ("dynamic_pitching_foil", "Dynamic Mesh (6-DoF/AMI): Oscillating Pitching Wing"),
             ("flameholder_combustor", "Reacting Combustion: Premixed Bluff-Body Flameholder"),
+            ("mhd_hartmann_channel", "Magnetohydrodynamics (MHD): Hartmann Liquid-Metal Duct"),
+            ("radiative_furnace_enclosure", "Thermal Radiation (P1): High-Temp Furnace Enclosure"),
+            ("non_newtonian_stenosis", "Biofluid / Rheology: Non-Newtonian Arterial Stenosis (Bird-Carreau)"),
         ]
 
         dtype_combo = QComboBox()
@@ -340,13 +343,13 @@ class PropertyPanel(QWidget):
             sh_spin.setSuffix(" m")
             sh_spin.valueChanged.connect(lambda v: self._update_geom("step_height", v))
             form.addRow("Step Height (H):", sh_spin)
-        elif geom.domain_type == "venturi_nozzle":
+        elif geom.domain_type in ("venturi_nozzle", "non_newtonian_stenosis"):
             tr_spin = QDoubleSpinBox()
             tr_spin.setRange(0.20, 0.90)
             tr_spin.setSingleStep(0.05)
             tr_spin.setValue(geom.throat_ratio)
             tr_spin.valueChanged.connect(lambda v: self._update_geom("throat_ratio", v))
-            form.addRow("Throat Area Ratio:", tr_spin)
+            form.addRow("Throat / Stenosis Area Ratio:", tr_spin)
         elif geom.domain_type == "t_junction_mixer":
             bw_spin = QDoubleSpinBox()
             bw_spin.setRange(0.04, 1.0)

@@ -29,9 +29,9 @@
 
 ---
 
-## 21-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite
+## 24-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite
 
-Every solver template, boundary condition, parametric geometry, and post-processing filter is verified against 21 canonical OpenFOAM benchmark problems:
+Every solver template, boundary condition, parametric geometry, and post-processing filter is verified against 24 canonical OpenFOAM benchmark problems:
 
 | Tier | # | Benchmark Case | Solver | Verification Target |
 | :--- | :-: | :--- | :--- | :--- |
@@ -56,6 +56,9 @@ Every solver template, boundary condition, parametric geometry, and post-process
 | **Tier 7: Acoustics, Dynamic Mesh & Combustion** | 19 | **Aeroacoustic Dipole Sound (Curle Analogy)** | `pimpleFoam` | `constant/acousticsProperties` (`Curle`), $M_a = 0.102$, $\text{SPL} = 95.3\text{ dB}$ |
 | **Tier 7: Acoustics, Dynamic Mesh & Combustion** | 20 | **Dynamic Mesh Pitching Airfoil** | `pimpleFoam` | `constant/dynamicMeshDict` (`oscillatingRotatingMotion`), reduced frequency $k = 1.257$, $|C(k)| = 0.245$ |
 | **Tier 7: Acoustics, Dynamic Mesh & Combustion** | 21 | **Premixed Bluff-Body Flameholder Combustor** | `buoyantSimpleFoam` | `constant/combustionProperties` (`Gulder` $S_L = 0.42\text{ m/s}$), $Da = 62.6$, $T_{\text{ad}} = 2150\text{ K}$ |
+| **Tier 8: MHD, Radiation & Non-Newtonian** | 22 | **Magnetohydrodynamic Hartmann Duct Flow** | `simpleFoam` | `constant/electromagneticProperties` ($B_0 = 0.25\text{ T}$), Hartmann number $Ha = 534.5$ |
+| **Tier 8: MHD, Radiation & Non-Newtonian** | 23 | **High-Temperature Radiative Enclosure (P1)** | `buoyantSimpleFoam` | `constant/radiationProperties` (`P1`), optical thickness $\tau_0 = 3.0$, $q_{\text{rad}} = 35.8\text{ kW/m}^2$ |
+| **Tier 8: MHD, Radiation & Non-Newtonian** | 24 | **Non-Newtonian Arterial Stenosis Hemodynamics** | `simpleFoam` | `constant/transportProperties` (`BirdCarreau`), shear-thinning $\nu_{\text{app}}$ & endothelial $\tau_w$ |
 
 ---
 

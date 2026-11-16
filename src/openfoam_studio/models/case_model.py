@@ -261,6 +261,36 @@ class CombustionSettings:
 
 
 @dataclass
+class MHDSettings:
+    """Magnetohydrodynamic (MHD) Hartmann duct settings (constant/electromagneticProperties)."""
+    enabled: bool = False
+    electrical_conductivity_sigma: float = 1.0e6  # Liquid metal conductivity [S/m]
+    magnetic_field_b0: float = 0.25               # Transverse magnetic flux density B_y [T]
+    magnetic_permeability_mu0: float = 1.2566e-6  # H/m
+
+
+@dataclass
+class RadiationSettings:
+    """Participating-media thermal radiation settings (constant/radiationProperties, P1 model)."""
+    enabled: bool = False
+    model_name: str = "P1"
+    absorption_coeff_kappa: float = 2.5     # Gray-gas absorption coefficient [1/m]
+    emitter_temp_th: float = 1200.0         # Hot furnace wall temperature [K]
+    sink_temp_tc: float = 400.0             # Cold water-wall temperature [K]
+
+
+@dataclass
+class NonNewtonianSettings:
+    """Shear-thinning Bird-Carreau rheology settings (constant/transportProperties)."""
+    enabled: bool = False
+    model_name: str = "BirdCarreau"
+    nu0: float = 5.6e-5                     # Zero-shear kinematic viscosity [m^2/s]
+    nu_inf: float = 3.5e-6                  # Infinite-shear kinematic viscosity [m^2/s]
+    relaxation_time_k: float = 1.902        # Carreau time constant [s]
+    power_index_n: float = 0.22             # Shear-thinning power index [-]
+
+
+@dataclass
 class CaseModel:
     """Master model representing the whole CFD study."""
     case_name: str = "Cavity_Or_Channel_Study"
@@ -276,6 +306,9 @@ class CaseModel:
     acoustics: AcousticsSettings = field(default_factory=AcousticsSettings)
     dynamic_mesh: DynamicMeshSettings = field(default_factory=DynamicMeshSettings)
     combustion: CombustionSettings = field(default_factory=CombustionSettings)
+    mhd: MHDSettings = field(default_factory=MHDSettings)
+    radiation: RadiationSettings = field(default_factory=RadiationSettings)
+    non_newtonian: NonNewtonianSettings = field(default_factory=NonNewtonianSettings)
     turbulence_model: TurbulenceModelType = TurbulenceModelType.K_OMEGA_SST
     solver_settings: SolverSettings = field(default_factory=SolverSettings)
     force_coeffs: ForceCoeffsSettings = field(default_factory=ForceCoeffsSettings)
@@ -432,6 +465,23 @@ class CaseModel:
                 "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.ADIABATIC_WALL, temperature=300.0),
                 "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.ADIABATIC_WALL, temperature=300.0),
                 "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.ISOTHERMAL_WALL, temperature=2150.0),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+            }
+        elif dtype in ("mhd_hartmann_channel", "non_newtonian_stenosis"):
+            u_in = 0.5 if dtype == "mhd_hartmann_channel" else 0.35
+            self.boundaries = {
+                "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(u_in, 0.0, 0.0)),
+                "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0),
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+            }
+        elif dtype == "radiative_furnace_enclosure":
+            self.boundaries = {
+                "leftWall": BoundaryCondition(name="leftWall", btype=BoundaryType.ISOTHERMAL_WALL, temperature=1200.0),
+                "rightWall": BoundaryCondition(name="rightWall", btype=BoundaryType.ISOTHERMAL_WALL, temperature=400.0),
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.ADIABATIC_WALL, temperature=800.0),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.ADIABATIC_WALL, temperature=800.0),
                 "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
             }
         else:

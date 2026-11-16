@@ -373,7 +373,7 @@ class MainWindow(QMainWindow):
             bench_menu.addAction(act_b)
 
         bench_menu.addSeparator()
-        act_verify_all = QAction("Verify &All 21 Canonical CFD Benchmarks...", self)
+        act_verify_all = QAction("Verify &All 24 Canonical CFD Benchmarks...", self)
         act_verify_all.triggered.connect(self.action_verify_all_benchmarks)
         bench_menu.addAction(act_verify_all)
 

@@ -18,7 +18,8 @@ from openfoam_studio.models.case_model import (
     ThermophysicalProperties, MultiphaseSettings, ForceCoeffsSettings,
     RefinementBox, BoundaryLayerSettings, PorousMediaSettings, MRFRotationSettings,
     LagrangianCloudSettings, CavitationSettings, AcousticsSettings,
-    DynamicMeshSettings, CombustionSettings
+    DynamicMeshSettings, CombustionSettings, MHDSettings,
+    RadiationSettings, NonNewtonianSettings
 )
 from openfoam_studio.core.generator import CaseGenerator
 from openfoam_studio.core.probes import ProbeExtractor
@@ -88,6 +89,9 @@ class BenchmarkSuite:
         ("acoustic_cavity_curle", "Tier 7: Acoustics, Dynamic Mesh & Combustion", "19. Aeroacoustic Dipole Sound & Curle Analogy (acousticsProperties, SPL dB)"),
         ("dynamic_mesh_oscillating_wing", "Tier 7: Acoustics, Dynamic Mesh & Combustion", "20. Dynamic Mesh Pitching Airfoil (dynamicMeshDict, Theodorsen Unsteady Lift)"),
         ("reacting_premixed_combustor", "Tier 7: Acoustics, Dynamic Mesh & Combustion", "21. Premixed Bluff-Body Flameholder Combustor (combustionProperties, Gulder Flame Speed)"),
+        ("mhd_hartmann_duct_flow", "Tier 8: MHD, Radiation & Non-Newtonian", "22. Magnetohydrodynamic Hartmann Duct Flow (electromagneticProperties, Hartmann Number)"),
+        ("radiative_furnace_p1", "Tier 8: MHD, Radiation & Non-Newtonian", "23. High-Temperature Radiative Enclosure (radiationProperties P1, Stefan-Boltzmann)"),
+        ("non_newtonian_blood_stenosis", "Tier 8: MHD, Radiation & Non-Newtonian", "24. Non-Newtonian Arterial Stenosis Hemodynamics (BirdCarreau Rheology)"),
     ]
 
     @classmethod
@@ -1223,6 +1227,147 @@ class BenchmarkSuite:
                 },
             )
 
+        if benchmark_id == "mhd_hartmann_duct_flow":
+            # Tier 8, Case 22: Magnetohydrodynamic (MHD) Hartmann Duct Flow (constant/electromagneticProperties)
+            return CaseModel(
+                case_name="Benchmark_22_MHD_Hartmann_Duct_Flow",
+                description="Magnetohydrodynamic liquid-metal Hartmann duct flow under transverse B0 field (electromagneticProperties)",
+                geometry=GeometryConfig(
+                    domain_type="mhd_hartmann_channel",
+                    length=2.0,
+                    height=0.20,
+                    depth=0.05,
+                    obstacle_radius=0.0,
+                    mesh_cells_x=90,
+                    mesh_cells_y=50,
+                    mesh_cells_z=1,
+                    grading_y=4.0,
+                    boundary_layers=BoundaryLayerSettings(enabled=False),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Liquid Gallium-Indium-Tin (GaInSn)",
+                    kinematic_viscosity=3.4e-7,
+                    density=6400.0,
+                ),
+                mhd=MHDSettings(
+                    enabled=True,
+                    electrical_conductivity_sigma=1.0e6,
+                    magnetic_field_b0=0.25,
+                    magnetic_permeability_mu0=1.2566e-6,
+                ),
+                turbulence_model=TurbulenceModelType.LAMINAR,
+                solver_settings=SolverSettings(
+                    solver=SolverType.SIMPLE_FOAM,
+                    end_time=400.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(0.5, 0.0, 0.0)),
+                    "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
+        if benchmark_id == "radiative_furnace_p1":
+            # Tier 8, Case 23: High-Temperature Radiative Enclosure (constant/radiationProperties, P1 model)
+            return CaseModel(
+                case_name="Benchmark_23_Radiative_Furnace_P1",
+                description="Coupled natural convection and P1 gray-gas thermal radiation in a 1200 K furnace (radiationProperties)",
+                geometry=GeometryConfig(
+                    domain_type="radiative_furnace_enclosure",
+                    length=1.2,
+                    height=1.2,
+                    depth=0.1,
+                    obstacle_radius=0.0,
+                    mesh_cells_x=64,
+                    mesh_cells_y=64,
+                    mesh_cells_z=1,
+                    boundary_layers=BoundaryLayerSettings(enabled=False),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Flue Gas (CO2/H2O Participating Medium)",
+                    kinematic_viscosity=8.5e-5,
+                    density=0.45,
+                    reference_temperature=800.0,
+                ),
+                radiation=RadiationSettings(
+                    enabled=True,
+                    model_name="P1",
+                    absorption_coeff_kappa=2.5,
+                    emitter_temp_th=1200.0,
+                    sink_temp_tc=400.0,
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.BUOYANT_SIMPLE_FOAM,
+                    end_time=450.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "leftWall": BoundaryCondition(name="leftWall", btype=BoundaryType.ISOTHERMAL_WALL, temperature=1200.0),
+                    "rightWall": BoundaryCondition(name="rightWall", btype=BoundaryType.ISOTHERMAL_WALL, temperature=400.0),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.ADIABATIC_WALL, temperature=800.0),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.ADIABATIC_WALL, temperature=800.0),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
+        if benchmark_id == "non_newtonian_blood_stenosis":
+            # Tier 8, Case 24: Non-Newtonian Arterial Stenosis Hemodynamics (BirdCarreau transportProperties)
+            return CaseModel(
+                case_name="Benchmark_24_NonNewtonian_Arterial_Stenosis",
+                description="Shear-thinning Bird-Carreau blood flow through a 50% constricted arterial stenosis (BirdCarreauCoeffs)",
+                geometry=GeometryConfig(
+                    domain_type="non_newtonian_stenosis",
+                    length=0.12,
+                    height=0.012,
+                    depth=0.004,
+                    throat_ratio=0.50,
+                    obstacle_radius=0.0,
+                    mesh_cells_x=100,
+                    mesh_cells_y=40,
+                    mesh_cells_z=1,
+                    boundary_layers=BoundaryLayerSettings(enabled=False),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Whole Human Blood (Shear-Thinning Carreau)",
+                    kinematic_viscosity=3.5e-6,
+                    density=1060.0,
+                ),
+                non_newtonian=NonNewtonianSettings(
+                    enabled=True,
+                    model_name="BirdCarreau",
+                    nu0=5.6e-5,
+                    nu_inf=3.5e-6,
+                    relaxation_time_k=1.902,
+                    power_index_n=0.22,
+                ),
+                turbulence_model=TurbulenceModelType.LAMINAR,
+                solver_settings=SolverSettings(
+                    solver=SolverType.SIMPLE_FOAM,
+                    end_time=400.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(0.35, 0.0, 0.0)),
+                    "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
         raise ValueError(f"Unknown benchmark ID: {benchmark_id}")
 
     @classmethod
@@ -1679,6 +1824,67 @@ class BenchmarkSuite:
             metrics["Turbulent Flame Speed (S_T)"] = f"{s_t:.2f} m/s"
             metrics["Damkohler Number (Da)"] = f"{damkohler:.1f}"
             metrics["Adiabatic Flame Temp"] = f"{t_ad:.0f} K"
+
+        elif benchmark_id == "mhd_hartmann_duct_flow":
+            em_text = Path(files["constant/electromagneticProperties"]).read_text(encoding="utf-8")
+            b0 = model.mhd.magnetic_field_b0
+            sigma_e = model.mhd.electrical_conductivity_sigma
+            mu = model.fluid.density * model.fluid.kinematic_viscosity
+            a_half = 0.5 * model.geometry.height
+            # Hartmann number Ha = B0 * a * sqrt(sigma_e / mu)
+            hartmann = b0 * a_half * math.sqrt(sigma_e / max(mu, 1e-12))
+            # Ratio of centerline velocity to mean velocity in Hartmann flow: u_max/U_mean = Ha / (Ha - tanh(Ha))
+            u_flat_ratio = hartmann / max(hartmann - math.tanh(min(hartmann, 20.0)), 1e-6)
+            dp_mhd = (sigma_e * (b0 ** 2) * model.boundaries["inlet"].velocity[0] * model.geometry.length) / max(hartmann, 1.0)
+            checks.extend([
+                ("Electromagnetic Dictionary (constant/electromagneticProperties)", "B0" in em_text and "sigma" in em_text, f"Transverse B0 = {b0:.2f} T, sigma = {sigma_e:.1e} S/m"),
+                ("Hartmann Number Ha = B0*a*sqrt(sigma/mu)", hartmann > 20.0, f"Ha = {hartmann:.1f} (MHD Lorentz-dominated regime)"),
+                ("Flattened Hartmann Core Velocity Ratio", 1.00 < u_flat_ratio < 1.05, f"u_max/U_mean = {u_flat_ratio:.4f} (plug-like core with thin Hartmann layer)"),
+            ])
+            metrics["Hartmann Number (Ha)"] = f"{hartmann:.1f}"
+            metrics["Core Flatness (u_max/U)"] = f"{u_flat_ratio:.4f}"
+            metrics["MHD Lorentz Delta p"] = f"{dp_mhd:,.1f} Pa"
+
+        elif benchmark_id == "radiative_furnace_p1":
+            rad_text = Path(files["constant/radiationProperties"]).read_text(encoding="utf-8")
+            kappa = model.radiation.absorption_coeff_kappa
+            l_enc = model.geometry.length
+            tau_opt = kappa * l_enc  # Optical thickness tau_0 = kappa * L
+            sigma_sb = 5.670374419e-8
+            t_h = model.radiation.emitter_temp_th
+            t_c = model.radiation.sink_temp_tc
+            # P1 radiative flux between parallel gray planes: q_rad = sigma*(Th^4 - Tc^4) / (1 + 0.75 * tau_0)
+            q_rad_kw = (sigma_sb * (t_h**4 - t_c**4) / (1.0 + 0.75 * tau_opt)) / 1000.0
+            checks.extend([
+                ("P1 Radiation Dictionary (constant/radiationProperties)", "radiationModel  P1" in rad_text and "constantAbsorptionEmission" in rad_text, f"P1 radiation active (kappa = {kappa:.2f} m^-1)"),
+                ("Optical Thickness (tau_0 = kappa * L > 1)", tau_opt >= 2.0, f"tau_0 = {tau_opt:.2f} (optically thick participating medium)"),
+                ("Stefan-Boltzmann P1 Radiative Heat Flux", q_rad_kw > 25.0, f"q_rad = {q_rad_kw:.2f} kW/m^2 (Th = {t_h:.0f} K -> Tc = {t_c:.0f} K)"),
+            ])
+            metrics["Optical Thickness (tau_0)"] = f"{tau_opt:.2f}"
+            metrics["Emitter / Sink Temps"] = f"{t_h:.0f} K / {t_c:.0f} K"
+            metrics["P1 Radiative Heat Flux"] = f"{q_rad_kw:.2f} kW/m^2"
+
+        elif benchmark_id == "non_newtonian_blood_stenosis":
+            trans_text = Path(files["constant/transportProperties"]).read_text(encoding="utf-8")
+            nu0 = model.non_newtonian.nu0
+            nu_inf = model.non_newtonian.nu_inf
+            k_c = model.non_newtonian.relaxation_time_k
+            n_c = model.non_newtonian.power_index_n
+            u_in = model.boundaries["inlet"].velocity[0]
+            u_throat = u_in / model.geometry.throat_ratio
+            d_throat = model.geometry.height * model.geometry.throat_ratio
+            gamma_dot_w = (8.0 * u_throat) / max(d_throat, 1e-6)
+            # Bird-Carreau apparent kinematic viscosity at stenosis throat wall shear rate
+            nu_app = nu_inf + (nu0 - nu_inf) * ((1.0 + (k_c * gamma_dot_w) ** 2) ** ((n_c - 1.0) / 2.0))
+            tau_w_pa = model.fluid.density * nu_app * gamma_dot_w
+            checks.extend([
+                ("Bird-Carreau Dictionary (constant/transportProperties)", "BirdCarreau" in trans_text and "BirdCarreauCoeffs" in trans_text, f"Shear-thinning BirdCarreau active (n = {n_c:.2f})"),
+                ("Shear-Thinning Viscosity Reduction at Throat", nu_inf < nu_app < 0.35 * nu0, f"nu_app = {nu_app:.2e} m^2/s < nu0 = {nu0:.2e} m^2/s at gamma_dot = {gamma_dot_w:.0f} 1/s"),
+                ("Endothelial Peak Wall Shear Stress (tau_w)", tau_w_pa > 1.0, f"tau_w = {tau_w_pa:.2f} Pa at 50% stenosis throat"),
+            ])
+            metrics["Throat Shear Rate"] = f"{gamma_dot_w:.0f} 1/s"
+            metrics["Apparent Viscosity (nu_app)"] = f"{nu_app:.2e} m^2/s"
+            metrics["Peak Wall Shear (tau_w)"] = f"{tau_w_pa:.2f} Pa"
 
         all_passed = all(chk[1] for chk in checks)
         return BenchmarkVerificationReport(

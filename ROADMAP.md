@@ -37,9 +37,9 @@
 
 ---
 
-## Part II: 21-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite (Build → Verify → Run → Commit)
+## Part II: 24-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite (Build → Verify → Run → Commit)
 
-To systematically verify what OpenFOAM Studio can solve across every major engineering discipline, development follows a 21-stage benchmark progression with interactive parametric geometry modeling and built-in ParaView-class 3D post-processing:
+To systematically verify what OpenFOAM Studio can solve across every major engineering discipline, development follows a 24-stage benchmark progression with interactive parametric geometry modeling and built-in ParaView-class 3D post-processing:
 
 | Tier | # | Benchmark Problem | Solver & Physics | Target Capabilities & Verification Metrics | Status |
 | :--- | :-: | :--- | :--- | :--- | :-: |
@@ -64,3 +64,6 @@ To systematically verify what OpenFOAM Studio can solve across every major engin
 | **Tier 7: Acoustics, Dynamic Mesh & Combustion** | **19** | **Aeroacoustic Dipole Sound (Curle Analogy)** | `pimpleFoam` (`acousticsProperties`) | `constant/acousticsProperties` (`Curle`), acoustic Mach number $M_a = U/c_0$, aeolian tone frequency $f$, and far-field Sound Pressure Level ($\text{SPL dB}$) verification. | [x] |
 | **Tier 7: Acoustics, Dynamic Mesh & Combustion** | **20** | **Dynamic Mesh Pitching Airfoil** | `pimpleFoam` (`dynamicMeshDict`) | `constant/dynamicMeshDict` (`oscillatingRotatingMotion`), reduced frequency $k = \omega c / (2U_\infty)$, and Theodorsen unsteady lift factor $|C(k)|$ verification. | [x] |
 | **Tier 7: Acoustics, Dynamic Mesh & Combustion** | **21** | **Premixed Bluff-Body Flameholder Combustor** | `buoyantSimpleFoam` (`combustionProperties`) | `constant/combustionProperties` (`Gulder` laminar flame speed $S_L$), turbulent flame speed $S_T$, Damköhler number $Da \gg 1$, and adiabatic flame temperature $T_{\text{ad}} = 2150\text{ K}$ verification. | [x] |
+| **Tier 8: MHD, Radiation & Non-Newtonian** | **22** | **Magnetohydrodynamic Hartmann Duct Flow** | `simpleFoam` (`electromagneticProperties`) | `constant/electromagneticProperties` ($\sigma_e = 10^6\text{ S/m}$, $B_0 = 0.25\text{ T}$), Hartmann number $Ha = 534.5$, and flattened Hartmann core velocity ratio verification. | [x] |
+| **Tier 8: MHD, Radiation & Non-Newtonian** | **23** | **High-Temperature Radiative Enclosure (P1)** | `buoyantSimpleFoam` (`radiationProperties`) | `constant/radiationProperties` (`radiationModel P1`), optical thickness $\tau_0 = \kappa L = 3.0$, and Stefan-Boltzmann P1 radiative flux $q_{\text{rad}}$ verification. | [x] |
+| **Tier 8: MHD, Radiation & Non-Newtonian** | **24** | **Non-Newtonian Arterial Stenosis Hemodynamics** | `simpleFoam` (`BirdCarreau` rheology) | `constant/transportProperties` (`BirdCarreauCoeffs`), throat shear rate $\dot{\gamma}_w$, shear-thinning apparent viscosity $\nu_{\text{app}}$, and peak endothelial wall shear stress $\tau_w$ verification. | [x] |
