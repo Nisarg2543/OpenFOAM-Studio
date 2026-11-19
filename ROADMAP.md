@@ -37,9 +37,9 @@
 
 ---
 
-## Part II: 24-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite (Build → Verify → Run → Commit)
+## Part II: 27-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite (Build → Verify → Run → Commit)
 
-To systematically verify what OpenFOAM Studio can solve across every major engineering discipline, development follows a 24-stage benchmark progression with interactive parametric geometry modeling and built-in ParaView-class 3D post-processing:
+To systematically verify what OpenFOAM Studio can solve across every major engineering discipline, development follows a 27-stage benchmark progression with interactive parametric geometry modeling and built-in ParaView-class 3D post-processing:
 
 | Tier | # | Benchmark Problem | Solver & Physics | Target Capabilities & Verification Metrics | Status |
 | :--- | :-: | :--- | :--- | :--- | :-: |
@@ -67,3 +67,6 @@ To systematically verify what OpenFOAM Studio can solve across every major engin
 | **Tier 8: MHD, Radiation & Non-Newtonian** | **22** | **Magnetohydrodynamic Hartmann Duct Flow** | `simpleFoam` (`electromagneticProperties`) | `constant/electromagneticProperties` ($\sigma_e = 10^6\text{ S/m}$, $B_0 = 0.25\text{ T}$), Hartmann number $Ha = 534.5$, and flattened Hartmann core velocity ratio verification. | [x] |
 | **Tier 8: MHD, Radiation & Non-Newtonian** | **23** | **High-Temperature Radiative Enclosure (P1)** | `buoyantSimpleFoam` (`radiationProperties`) | `constant/radiationProperties` (`radiationModel P1`), optical thickness $\tau_0 = \kappa L = 3.0$, and Stefan-Boltzmann P1 radiative flux $q_{\text{rad}}$ verification. | [x] |
 | **Tier 8: MHD, Radiation & Non-Newtonian** | **24** | **Non-Newtonian Arterial Stenosis Hemodynamics** | `simpleFoam` (`BirdCarreau` rheology) | `constant/transportProperties` (`BirdCarreauCoeffs`), throat shear rate $\dot{\gamma}_w$, shear-thinning apparent viscosity $\nu_{\text{app}}$, and peak endothelial wall shear stress $\tau_w$ verification. | [x] |
+| **Tier 9: Propulsion, Energy & Multi-Region CHT** | **25** | **Supersonic De Laval Rocket Nozzle** | `rhoSimpleFoam` (Compressible) | Converging-diverging rocket nozzle ($A_e/A^* = 2.0$), choked throat ($M^* = 1.0$), exact isentropic supersonic exit Mach ($M_e = 2.197$), and pressure ratio $p_e/p_0$ verification. | [x] |
+| **Tier 9: Propulsion, Energy & Multi-Region CHT** | **26** | **Wind Turbine Actuator Disk Wake** | `simpleFoam` (`actuationDiskSource`) | `constant/fvOptions` (`actuationDiskSource`), Betz limit power coefficient ($C_P = 16/27 \approx 0.5926$), thrust coefficient ($C_T = 8/9$), and wake velocity deficit verification. | [x] |
+| **Tier 9: Propulsion, Energy & Multi-Region CHT** | **27** | **Multi-Region CHT Aluminum Cold Plate** | `buoyantSimpleFoam` (`regionProperties`) | `constant/regionProperties` (`airChannel` + `aluminumPlate`), solid Biot number ($Bi \ll 0.1$), and fluid-solid interface temperature continuity verification. | [x] |

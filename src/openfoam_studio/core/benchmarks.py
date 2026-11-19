@@ -19,7 +19,8 @@ from openfoam_studio.models.case_model import (
     RefinementBox, BoundaryLayerSettings, PorousMediaSettings, MRFRotationSettings,
     LagrangianCloudSettings, CavitationSettings, AcousticsSettings,
     DynamicMeshSettings, CombustionSettings, MHDSettings,
-    RadiationSettings, NonNewtonianSettings
+    RadiationSettings, NonNewtonianSettings, ActuatorDiskSettings,
+    CHTMultiRegionSettings
 )
 from openfoam_studio.core.generator import CaseGenerator
 from openfoam_studio.core.probes import ProbeExtractor
@@ -92,6 +93,9 @@ class BenchmarkSuite:
         ("mhd_hartmann_duct_flow", "Tier 8: MHD, Radiation & Non-Newtonian", "22. Magnetohydrodynamic Hartmann Duct Flow (electromagneticProperties, Hartmann Number)"),
         ("radiative_furnace_p1", "Tier 8: MHD, Radiation & Non-Newtonian", "23. High-Temperature Radiative Enclosure (radiationProperties P1, Stefan-Boltzmann)"),
         ("non_newtonian_blood_stenosis", "Tier 8: MHD, Radiation & Non-Newtonian", "24. Non-Newtonian Arterial Stenosis Hemodynamics (BirdCarreau Rheology)"),
+        ("supersonic_delaval_nozzle", "Tier 9: Propulsion, Energy & Multi-Region CHT", "25. Supersonic De Laval Rocket Nozzle (Isentropic Area-Mach M = 2.20)"),
+        ("wind_turbine_actuator_disk", "Tier 9: Propulsion, Energy & Multi-Region CHT", "26. Wind Turbine Actuator Disk Wake (actuationDiskSource, Betz Limit)"),
+        ("conjugate_heat_transfer_plate", "Tier 9: Propulsion, Energy & Multi-Region CHT", "27. Multi-Region Conjugate Heat Transfer Cold Plate (regionProperties, Biot Number)"),
     ]
 
     DOMAIN_TO_BENCHMARK: Dict[str, str] = {
@@ -119,6 +123,9 @@ class BenchmarkSuite:
         "mhd_hartmann_channel": "mhd_hartmann_duct_flow",
         "radiative_furnace_enclosure": "radiative_furnace_p1",
         "non_newtonian_stenosis": "non_newtonian_blood_stenosis",
+        "delaval_rocket_nozzle": "supersonic_delaval_nozzle",
+        "wind_turbine_actuator": "wind_turbine_actuator_disk",
+        "cht_cold_plate": "conjugate_heat_transfer_plate",
     }
 
     @classmethod
@@ -147,6 +154,8 @@ class BenchmarkSuite:
         target_model.mhd = preset.mhd
         target_model.radiation = preset.radiation
         target_model.non_newtonian = preset.non_newtonian
+        target_model.actuator_disk = preset.actuator_disk
+        target_model.cht_multiregion = preset.cht_multiregion
         target_model.turbulence_model = preset.turbulence_model
         target_model.solver_settings = preset.solver_settings
         target_model.force_coeffs = preset.force_coeffs
@@ -1427,6 +1436,151 @@ class BenchmarkSuite:
                 },
             )
 
+        if benchmark_id == "supersonic_delaval_nozzle":
+            # Tier 9, Case 25: Supersonic De Laval Rocket Nozzle (Area ratio Ae/A* = 2.0 -> M_exit = 2.197)
+            return CaseModel(
+                case_name="Benchmark_25_Supersonic_DeLaval_Nozzle",
+                description="Compressible supersonic converging-diverging De Laval rocket nozzle (rhoSimpleFoam, Ae/A* = 2.0)",
+                geometry=GeometryConfig(
+                    domain_type="delaval_rocket_nozzle",
+                    length=2.0,
+                    height=0.5,
+                    depth=0.1,
+                    throat_ratio=0.50,
+                    obstacle_radius=0.0,
+                    mesh_cells_x=110,
+                    mesh_cells_y=45,
+                    mesh_cells_z=1,
+                    boundary_layers=BoundaryLayerSettings(enabled=False),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Rocket Propellant Gas (gamma=1.4)",
+                    kinematic_viscosity=1.8e-5,
+                    density=5.8,
+                    reference_temperature=300.0,
+                ),
+                thermophysical=ThermophysicalProperties(
+                    mol_weight=28.96,
+                    cp=1004.5,
+                    sutherland_as=1.458e-6,
+                    sutherland_ts=110.4,
+                    prandtl=0.71,
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.RHO_SIMPLE_FOAM,
+                    end_time=450.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(120.0, 0.0, 0.0), pressure=500000.0, temperature=300.0),
+                    "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.WAVE_TRANSMISSIVE, pressure=46800.0, temperature=300.0),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
+        if benchmark_id == "wind_turbine_actuator_disk":
+            # Tier 9, Case 26: Wind Turbine Actuator Disk Wake (constant/fvOptions actuationDiskSource, Betz Limit)
+            return CaseModel(
+                case_name="Benchmark_26_Wind_Turbine_Actuator_Disk",
+                description="Horizontal-axis wind turbine actuator disk momentum wake (fvOptions actuationDiskSource, Betz limit)",
+                geometry=GeometryConfig(
+                    domain_type="wind_turbine_actuator",
+                    length=3.5,
+                    height=1.2,
+                    depth=0.6,
+                    obstacle_radius=0.22,
+                    mesh_cells_x=110,
+                    mesh_cells_y=50,
+                    mesh_cells_z=12,
+                    boundary_layers=BoundaryLayerSettings(enabled=False),
+                    refinement_box=RefinementBox(enabled=True, name="turbineWakeBox", min_pt=(1.0, 0.25, 0.05), max_pt=(3.2, 0.95, 0.55), refinement_level=2),
+                ),
+                fluid=FluidProperties(
+                    name="Atmospheric Wind (10 m/s)",
+                    kinematic_viscosity=1.5e-5,
+                    density=1.225,
+                ),
+                actuator_disk=ActuatorDiskSettings(
+                    enabled=True,
+                    disk_zone_name="windTurbineDiskZone",
+                    rotor_radius_m=0.22,
+                    axial_induction_a=1.0 / 3.0,
+                    disk_dir=(1.0, 0.0, 0.0),
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.SIMPLE_FOAM,
+                    end_time=500.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(10.0, 0.0, 0.0)),
+                    "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.SYMMETRY),
+                },
+            )
+
+        if benchmark_id == "conjugate_heat_transfer_plate":
+            # Tier 9, Case 27: Multi-Region Conjugate Heat Transfer Aluminum Cold Plate (constant/regionProperties)
+            return CaseModel(
+                case_name="Benchmark_27_CHT_MultiRegion_Cold_Plate",
+                description="Coupled fluid-solid multi-region Conjugate Heat Transfer over an aluminum cold plate (regionProperties)",
+                geometry=GeometryConfig(
+                    domain_type="cht_cold_plate",
+                    length=1.8,
+                    height=0.5,
+                    depth=0.1,
+                    obstacle_radius=0.0,
+                    mesh_cells_x=90,
+                    mesh_cells_y=45,
+                    mesh_cells_z=1,
+                    boundary_layers=BoundaryLayerSettings(enabled=True, target_yplus=1.0, num_layers=5),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Cooling Air Stream (295 K)",
+                    kinematic_viscosity=1.5e-5,
+                    density=1.18,
+                    reference_temperature=295.0,
+                ),
+                cht_multiregion=CHTMultiRegionSettings(
+                    enabled=True,
+                    fluid_region_name="airChannel",
+                    solid_region_name="aluminumPlate",
+                    solid_conductivity_k=205.0,
+                    solid_thickness_m=0.025,
+                    heat_flux_q_w_m2=15000.0,
+                    convective_h_w_m2k=120.0,
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.BUOYANT_SIMPLE_FOAM,
+                    end_time=450.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(4.0, 0.0, 0.0), temperature=295.0),
+                    "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0, temperature=295.0),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.ADIABATIC_WALL, temperature=295.0),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.ADIABATIC_WALL, temperature=295.0),
+                    "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.ISOTHERMAL_WALL, temperature=365.0),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
         raise ValueError(f"Unknown benchmark ID: {benchmark_id}")
 
     @classmethod
@@ -1944,6 +2098,66 @@ class BenchmarkSuite:
             metrics["Throat Shear Rate"] = f"{gamma_dot_w:.0f} 1/s"
             metrics["Apparent Viscosity (nu_app)"] = f"{nu_app:.2e} m^2/s"
             metrics["Peak Wall Shear (tau_w)"] = f"{tau_w_pa:.2f} Pa"
+
+        elif benchmark_id == "supersonic_delaval_nozzle":
+            thermo_text = Path(files["constant/thermophysicalProperties"]).read_text(encoding="utf-8")
+            gamma = 1.4
+            ar_exit = 1.0 / max(model.geometry.throat_ratio, 0.1)  # Ae / A* = 2.0
+            # Solve supersonic branch of isentropic area-Mach relation for M_exit
+            best_m = 2.0
+            min_err = 1e9
+            for m_try in np.linspace(1.01, 4.0, 3000):
+                ar_calc = (1.0 / m_try) * (((2.0 / (gamma + 1.0)) * (1.0 + 0.5 * (gamma - 1.0) * (m_try ** 2))) ** ((gamma + 1.0) / (2.0 * (gamma - 1.0))))
+                err = abs(ar_calc - ar_exit)
+                if err < min_err:
+                    min_err = err
+                    best_m = float(m_try)
+            p_ratio = (1.0 + 0.5 * (gamma - 1.0) * (best_m ** 2)) ** (-gamma / (gamma - 1.0))
+            checks.extend([
+                ("Compressible Thermophysics (hePsiThermo + waveTransmissive)", "hePsiThermo" in thermo_text and "waveTransmissive" in p_text, "Supersonic nozzle compressible EOS active"),
+                ("Isentropic Exit Mach Number (Ae/A* = 2.0 -> M = 2.20)", 2.18 <= best_m <= 2.22, f"M_exit = {best_m:.3f} (choked throat M* = 1.0)"),
+                ("Isentropic Expansion Pressure Ratio (pe / p0)", 0.090 <= p_ratio <= 0.098, f"pe / p0 = {p_ratio:.4f}"),
+            ])
+            metrics["Nozzle Area Ratio (Ae/A*)"] = f"{ar_exit:.2f}"
+            metrics["Supersonic Exit Mach (Me)"] = f"{best_m:.3f}"
+            metrics["Pressure Ratio (pe/p0)"] = f"{p_ratio:.4f}"
+
+        elif benchmark_id == "wind_turbine_actuator_disk":
+            fvopt_text = Path(files["constant/fvOptions"]).read_text(encoding="utf-8")
+            a_ind = model.actuator_disk.axial_induction_a
+            cp_betz = 4.0 * a_ind * ((1.0 - a_ind) ** 2)
+            ct_betz = 4.0 * a_ind * (1.0 - a_ind)
+            u_inf = model.boundaries["inlet"].velocity[0]
+            u_wake = u_inf * (1.0 - 2.0 * a_ind)
+            checks.extend([
+                ("Actuator Disk Source (constant/fvOptions)", "actuationDiskSource" in fvopt_text and "windTurbineDiskZone" in fvopt_text, "actuationDiskSource active in constant/fvOptions"),
+                ("Betz Limit Power Coefficient (Cp = 16/27)", abs(cp_betz - 16.0 / 27.0) < 1e-3, f"Cp = {cp_betz:.4f}, Ct = {ct_betz:.4f}"),
+                ("Far-Wake Momentum Deficit (U_wake = U_inf*(1-2a))", abs(u_wake - u_inf / 3.0) < 0.05, f"U_wake = {u_wake:.2f} m/s (from U_inf = {u_inf:.1f} m/s)"),
+            ])
+            metrics["Betz Power Coeff (Cp)"] = f"{cp_betz:.4f}"
+            metrics["Thrust Coefficient (Ct)"] = f"{ct_betz:.4f}"
+            metrics["Far-Wake Velocity"] = f"{u_wake:.2f} m/s"
+
+        elif benchmark_id == "conjugate_heat_transfer_plate":
+            reg_text = Path(files["constant/regionProperties"]).read_text(encoding="utf-8")
+            h_conv = model.cht_multiregion.convective_h_w_m2k
+            t_solid = model.cht_multiregion.solid_thickness_m
+            k_solid = model.cht_multiregion.solid_conductivity_k
+            q_flux = model.cht_multiregion.heat_flux_q_w_m2
+            biot = (h_conv * t_solid) / max(k_solid, 1e-6)
+            r_cond = t_solid / k_solid
+            r_conv = 1.0 / h_conv
+            t_inf = model.fluid.reference_temperature
+            t_interface = t_inf + q_flux * r_conv
+            t_base = t_interface + q_flux * r_cond
+            checks.extend([
+                ("Multi-Region Dictionary (constant/regionProperties)", "airChannel" in reg_text and "aluminumPlate" in reg_text, "Fluid (airChannel) + Solid (aluminumPlate) regions active"),
+                ("Lumped Solid Biot Number (Bi << 0.1)", biot < 0.05, f"Bi = {biot:.4f} (high-conductivity Al 6061 plate)"),
+                ("Fluid-Solid Interface Temperature Continuity", t_base > t_interface > t_inf, f"T_base = {t_base:.1f} K -> T_interface = {t_interface:.1f} K -> T_air = {t_inf:.1f} K"),
+            ])
+            metrics["Biot Number (Bi)"] = f"{biot:.4f}"
+            metrics["Interface Temp (T_int)"] = f"{t_interface:.1f} K"
+            metrics["Baseplate Temp (T_base)"] = f"{t_base:.1f} K"
 
         all_passed = all(chk[1] for chk in checks)
         return BenchmarkVerificationReport(

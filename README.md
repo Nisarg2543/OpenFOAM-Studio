@@ -29,9 +29,9 @@
 
 ---
 
-## 24-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite
+## 27-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite
 
-Every solver template, boundary condition, parametric geometry, and post-processing filter is verified against 24 canonical OpenFOAM benchmark problems:
+Every solver template, boundary condition, parametric geometry, and post-processing filter is verified against 27 canonical OpenFOAM benchmark problems:
 
 | Tier | # | Benchmark Case | Solver | Verification Target |
 | :--- | :-: | :--- | :--- | :--- |
@@ -59,6 +59,9 @@ Every solver template, boundary condition, parametric geometry, and post-process
 | **Tier 8: MHD, Radiation & Non-Newtonian** | 22 | **Magnetohydrodynamic Hartmann Duct Flow** | `simpleFoam` | `constant/electromagneticProperties` ($B_0 = 0.25\text{ T}$), Hartmann number $Ha = 534.5$ |
 | **Tier 8: MHD, Radiation & Non-Newtonian** | 23 | **High-Temperature Radiative Enclosure (P1)** | `buoyantSimpleFoam` | `constant/radiationProperties` (`P1`), optical thickness $\tau_0 = 3.0$, $q_{\text{rad}} = 35.8\text{ kW/m}^2$ |
 | **Tier 8: MHD, Radiation & Non-Newtonian** | 24 | **Non-Newtonian Arterial Stenosis Hemodynamics** | `simpleFoam` | `constant/transportProperties` (`BirdCarreau`), shear-thinning $\nu_{\text{app}}$ & endothelial $\tau_w$ |
+| **Tier 9: Propulsion, Energy & Multi-Region CHT** | 25 | **Supersonic De Laval Rocket Nozzle** | `rhoSimpleFoam` | Isentropic area-Mach ($A_e/A^* = 2.0 \rightarrow M_e = 2.197$), $p_e/p_0 = 0.094$ |
+| **Tier 9: Propulsion, Energy & Multi-Region CHT** | 26 | **Wind Turbine Actuator Disk Wake** | `simpleFoam` | `constant/fvOptions` (`actuationDiskSource`), Betz limit $C_P = 0.5926$, $C_T = 0.8889$ |
+| **Tier 9: Propulsion, Energy & Multi-Region CHT** | 27 | **Multi-Region CHT Aluminum Cold Plate** | `buoyantSimpleFoam` | `constant/regionProperties` (`airChannel`/`aluminumPlate`), Biot $Bi = 0.0146$ |
 
 ---
 

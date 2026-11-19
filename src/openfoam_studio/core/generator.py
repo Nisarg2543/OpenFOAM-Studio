@@ -938,6 +938,22 @@ porosity1
         }
     }
 }
+{% if is_actuator_disk %}
+actuationDisk1
+{
+    type            actuationDiskSource;
+    active          on;
+    selectionMode   cellZone;
+    cellZone        {{ disk_zone }};
+
+    fields          (U);
+    diskDir         ({{ disk_dir[0] }} {{ disk_dir[1] }} {{ disk_dir[2] }});
+    Cp              {{ cp_betz }};
+    Ct              {{ ct_betz }};
+    diskArea        {{ disk_area }};
+    upstreamPoint   (0.1 0.5 0.05);
+}
+{% endif %}
 
 // ************************************************************************* //
 """
@@ -1137,6 +1153,16 @@ sootModel       none;
 // ************************************************************************* //
 """
 
+REGION_PROPERTIES_TEMPLATE = HEADER_TEMPLATE + """
+regions
+(
+    fluid       ({{ fluid_region }})
+    solid       ({{ solid_region }})
+);
+
+// ************************************************************************* //
+"""
+
 
 class CaseGenerator:
     """Generates an entire OpenFOAM case directory."""
@@ -1172,6 +1198,7 @@ class CaseGenerator:
                 "constant/combustionProperties": COMBUSTION_PROPERTIES_TEMPLATE,
                 "constant/electromagneticProperties": ELECTROMAGNETIC_PROPERTIES_TEMPLATE,
                 "constant/radiationProperties": RADIATION_PROPERTIES_TEMPLATE,
+                "constant/regionProperties": REGION_PROPERTIES_TEMPLATE,
             }),
             autoescape=select_autoescape([])
         )
@@ -1352,12 +1379,25 @@ class CaseGenerator:
                 }),
             ])
 
-        if self.model.porous_media.enabled or self.model.geometry.domain_type == "porous_plug_channel":
+        is_porous = self.model.porous_media.enabled or self.model.geometry.domain_type == "porous_plug_channel"
+        is_actuator = self.model.actuator_disk.enabled or self.model.geometry.domain_type == "wind_turbine_actuator"
+        if is_porous or is_actuator:
+            import math
+            a_ind = self.model.actuator_disk.axial_induction_a
+            cp_betz = round(4.0 * a_ind * ((1.0 - a_ind) ** 2), 4)
+            ct_betz = round(4.0 * a_ind * (1.0 - a_ind), 4)
+            disk_area = round(math.pi * (self.model.actuator_disk.rotor_radius_m ** 2), 4)
             files_to_render.append((
                 "constant/fvOptions", "dictionary", "constant", "fvOptions", {
                     "zone_name": self.model.porous_media.zone_name,
                     "darcy_d": self.model.porous_media.darcy_d,
                     "forchheimer_f": self.model.porous_media.forchheimer_f,
+                    "is_actuator_disk": is_actuator,
+                    "disk_zone": self.model.actuator_disk.disk_zone_name,
+                    "disk_dir": self.model.actuator_disk.disk_dir,
+                    "cp_betz": cp_betz,
+                    "ct_betz": ct_betz,
+                    "disk_area": disk_area,
                 }
             ))
 
@@ -1435,6 +1475,14 @@ class CaseGenerator:
                 "constant/radiationProperties", "dictionary", "constant", "radiationProperties", {
                     "rad_model": self.model.radiation.model_name,
                     "kappa": self.model.radiation.absorption_coeff_kappa,
+                }
+            ))
+
+        if self.model.cht_multiregion.enabled or self.model.geometry.domain_type == "cht_cold_plate":
+            files_to_render.append((
+                "constant/regionProperties", "dictionary", "constant", "regionProperties", {
+                    "fluid_region": self.model.cht_multiregion.fluid_region_name,
+                    "solid_region": self.model.cht_multiregion.solid_region_name,
                 }
             ))
 

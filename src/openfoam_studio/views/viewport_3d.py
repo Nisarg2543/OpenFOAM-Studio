@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QComboBox,
     QLabel, QSlider, QCheckBox, QFileDialog
 )
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QTimer
 
 from openfoam_studio.core.mesh_builder import MeshBuilder
 from openfoam_studio.core.mesh_quality import MeshQualityInspector
@@ -133,6 +133,47 @@ class Viewport3D(QWidget):
 
         main_layout.addLayout(toolbar_top)
 
+        # ParaView+ Transient Time-Series Animation Bar
+        anim_bar = QHBoxLayout()
+        anim_bar.setContentsMargins(4, 0, 4, 2)
+        anim_bar.setSpacing(6)
+        anim_bar.addWidget(QLabel("Time Series:"))
+
+        self.btn_time_reset = QPushButton("⏮")
+        self.btn_time_reset.setFixedWidth(30)
+        self.btn_time_reset.setToolTip("Reset transient playback to t* = 0.00")
+        self.btn_time_reset.clicked.connect(lambda: self.time_slider.setValue(0))
+        anim_bar.addWidget(self.btn_time_reset)
+
+        self.btn_time_play = QPushButton("▶ Play")
+        self.btn_time_play.setFixedWidth(68)
+        self.btn_time_play.setToolTip("Play / Pause ParaView+ transient flow animation")
+        self.btn_time_play.clicked.connect(self.toggle_time_animation)
+        anim_bar.addWidget(self.btn_time_play)
+
+        self.btn_time_step = QPushButton("⏭")
+        self.btn_time_step.setFixedWidth(30)
+        self.btn_time_step.setToolTip("Advance transient step (+5%)")
+        self.btn_time_step.clicked.connect(self._step_time_animation)
+        anim_bar.addWidget(self.btn_time_step)
+
+        self.time_slider = QSlider(Qt.Horizontal)
+        self.time_slider.setRange(0, 100)
+        self.time_slider.setValue(0)
+        self.time_slider.setToolTip("Scrub dimensionless transient simulation time t* (0.00 - 1.00)")
+        self.time_slider.valueChanged.connect(self._on_time_slider_changed)
+        anim_bar.addWidget(self.time_slider)
+
+        self.time_label = QLabel("t* = 0.00")
+        self.time_label.setFixedWidth(64)
+        anim_bar.addWidget(self.time_label)
+        main_layout.addLayout(anim_bar)
+
+        self.time_phase: float = 0.0
+        self.anim_timer = QTimer(self)
+        self.anim_timer.setInterval(120)
+        self.anim_timer.timeout.connect(self._step_time_animation)
+
         # PyVista QtInteractor
         self.plotter = QtInteractor(self)
         self.plotter.set_background("#1A1A1E", top="#282830")
@@ -158,6 +199,30 @@ class Viewport3D(QWidget):
     def _on_slider_changed(self, value: int):
         """Update slice/clip/iso-surface position when slider is scrubbed."""
         self.slider_label.setText(f"Pos ({value}%):")
+        if self.mode_combo.currentIndex() >= 2:
+            self._refresh_active_filter()
+
+    def toggle_time_animation(self):
+        """Start or pause ParaView+ transient flow playback."""
+        if self.anim_timer.isActive():
+            self.anim_timer.stop()
+            self.btn_time_play.setText("▶ Play")
+        else:
+            if self.mode_combo.currentIndex() < 2:
+                self.mode_combo.setCurrentIndex(2)
+            self.anim_timer.start()
+            self.btn_time_play.setText("⏸ Pause")
+
+    def _step_time_animation(self):
+        """Advance transient time slider by 5% and wrap around."""
+        nxt = (self.time_slider.value() + 5) % 105
+        self.time_slider.setValue(nxt)
+
+    def _on_time_slider_changed(self, value: int):
+        """Update transient phase and re-evaluate 3D volumetric fields."""
+        self.time_phase = value / 100.0
+        self.time_label.setText(f"t* = {self.time_phase:.2f}")
+        self.volume_grid = None
         if self.mode_combo.currentIndex() >= 2:
             self._refresh_active_filter()
 
@@ -445,8 +510,9 @@ class Viewport3D(QWidget):
             p_field = -rho * 9.81 * yy
 
         elif dom_type == "dam_break_cavity":
-            # Benchmark 6: Multiphase VOF dam break collapse
-            water_interface = 0.55 * np.exp(-2.2 * xn)
+            # Benchmark 6: Multiphase VOF dam break collapse (animated with self.time_phase)
+            surge_rate = 1.2 + 2.4 * self.time_phase
+            water_interface = (0.65 - 0.30 * self.time_phase) * np.exp(-surge_rate * np.maximum(0.0, xn - 0.15 * self.time_phase))
             alpha_field = np.clip((water_interface - yn) * 12.0 + 0.5, 0.0, 1.0)
             u_x = alpha_field * 1.4 * np.sin(np.pi * xn) * (1.0 - yn)
             u_y = -alpha_field * 0.45 * np.cos(0.5 * np.pi * xn) * yn
@@ -664,8 +730,44 @@ class Viewport3D(QWidget):
             u_x = np.where(inside, (u_in / np.maximum(area_profile, 0.15)) * 1.22 * (1.0 - (np.minimum(y_center, 1.0) ** 4.5)), 0.0)
             p_field = 0.5 * rho * (u_in**2 - u_x**2)
 
+        elif dom_type == "delaval_rocket_nozzle":
+            # Benchmark 25: Supersonic De Laval Rocket Nozzle (M = 0.35 -> 1.0 at throat -> 2.20 at exit)
+            beta = max(g.throat_ratio, 0.25)
+            area_profile = 1.0 - (1.0 - beta) * np.exp(-((xn - 0.5) / 0.18) ** 2)
+            y_center = np.abs(2.0 * yn - 1.0) / np.maximum(area_profile, 0.15)
+            inside = y_center <= 1.0
+            m_local = 0.35 + 1.85 * (1.0 / (1.0 + np.exp(-9.0 * (xn - 0.5))))
+            t_local = 300.0 / (1.0 + 0.2 * (m_local ** 2))
+            a_local = np.sqrt(1.4 * 287.058 * t_local)
+            u_x = np.where(inside, m_local * a_local, 0.0)
+            t_field = np.where(inside, t_local, 300.0)
+            p_field = 500000.0 * ((1.0 + 0.2 * (m_local ** 2)) ** -3.5)
+
+        elif dom_type == "wind_turbine_actuator":
+            # Benchmark 26: Wind Turbine Actuator Disk Wake (Betz momentum deficit U_wake = U_inf*(1-2a))
+            x_disk = 0.35 * L
+            cy, cz = 0.52 * H, 0.5 * W
+            r_rotor = min(0.24 * H, 0.45 * W)
+            r_rad = np.sqrt((yy - cy) ** 2 + (zz - cz) ** 2)
+            dx_w = np.maximum(0.0, xx - x_disk)
+            wake_r = r_rotor * (1.0 + 0.18 * (dx_w / max(r_rotor, 0.05)))
+            in_wake = (xx >= x_disk) & (r_rad <= wake_r)
+            deficit = 0.667 * np.exp(-0.25 * dx_w / max(L, 0.1)) * np.exp(-((r_rad / np.maximum(wake_r, 1e-4)) ** 2))
+            u_x = u_in * np.where(in_wake, 1.0 - deficit, 1.0)
+            u_y = np.where(in_wake, 0.08 * u_in * np.sin(2.0 * np.pi * (dx_w / L - self.time_phase)), 0.0)
+            p_field = np.where(xx < x_disk, 0.25 * rho * (u_in**2), -0.35 * rho * (u_in**2) * np.exp(-dx_w / (0.3 * L)))
+
+        elif dom_type == "cht_cold_plate":
+            # Benchmark 27: Multi-Region Conjugate Heat Transfer Aluminum Cold Plate
+            in_plate = (xx >= 0.15 * L) & (xx <= 0.85 * L) & (yy <= 0.14 * H)
+            u_x = u_in * 4.0 * yn * (1.0 - yn)
+            u_x[in_plate] = 0.0
+            t_field = 295.0 + 125.0 * np.exp(-np.maximum(0.0, yy - 0.14 * H) / (0.18 * H)) * (1.0 / (1.0 + np.exp(-10.0 * (xn - 0.15))))
+            t_field[in_plate] = 421.8 - 1.8 * (yy[in_plate] / max(0.14 * H, 1e-4))
+            p_field = 0.5 * rho * (u_in**2) * (1.0 - xn)
+
         else:
-            # Benchmark 3: Flow around circular cylinder
+            # Benchmark 3: Flow around circular cylinder (animated von Karman wake with self.time_phase)
             dx = xx - ox
             dy = yy - oy
             dist_sq = dx**2 + dy**2
@@ -674,7 +776,7 @@ class Viewport3D(QWidget):
             u_y = -u_in * (2.0 * (r**2) * dx * dy / np.maximum(dist_sq**2, 1e-6))
             wake_mask = (xx > ox) & (np.abs(dy) < 1.8 * r)
             u_x[wake_mask] *= 0.35
-            u_y[wake_mask] += 0.25 * u_in * np.sin(4.0 * np.pi * (xx[wake_mask] - ox) / L)
+            u_y[wake_mask] += 0.25 * u_in * np.sin(4.0 * np.pi * (xx[wake_mask] - ox) / L - 2.0 * np.pi * self.time_phase)
             u_x[mask_cyl] = 0.0
             u_y[mask_cyl] = 0.0
             u_x = np.clip(u_x, -0.4 * u_in, 1.65 * u_in)

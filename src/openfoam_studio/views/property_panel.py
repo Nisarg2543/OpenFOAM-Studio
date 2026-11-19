@@ -256,6 +256,9 @@ class PropertyPanel(QWidget):
             ("mhd_hartmann_channel", "Magnetohydrodynamics (MHD): Hartmann Liquid-Metal Duct"),
             ("radiative_furnace_enclosure", "Thermal Radiation (P1): High-Temp Furnace Enclosure"),
             ("non_newtonian_stenosis", "Biofluid / Rheology: Non-Newtonian Arterial Stenosis (Bird-Carreau)"),
+            ("delaval_rocket_nozzle", "Rocket Propulsion: Supersonic De Laval Nozzle (M=2.2)"),
+            ("wind_turbine_actuator", "Renewable Energy: Wind Turbine Actuator Disk (Betz Limit)"),
+            ("cht_cold_plate", "Multi-Region CHT: Fluid-Solid Aluminum Cold Plate"),
         ]
 
         dtype_combo = QComboBox()
@@ -343,7 +346,7 @@ class PropertyPanel(QWidget):
             sh_spin.setSuffix(" m")
             sh_spin.valueChanged.connect(lambda v: self._update_geom("step_height", v))
             form.addRow("Step Height (H):", sh_spin)
-        elif geom.domain_type in ("venturi_nozzle", "non_newtonian_stenosis"):
+        elif geom.domain_type in ("venturi_nozzle", "non_newtonian_stenosis", "delaval_rocket_nozzle"):
             tr_spin = QDoubleSpinBox()
             tr_spin.setRange(0.20, 0.90)
             tr_spin.setSingleStep(0.05)

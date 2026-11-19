@@ -122,6 +122,9 @@ class TestGUIWidgets(unittest.TestCase):
             "mhd_hartmann_duct_flow",
             "radiative_furnace_p1",
             "non_newtonian_blood_stenosis",
+            "supersonic_delaval_nozzle",
+            "wind_turbine_actuator_disk",
+            "conjugate_heat_transfer_plate",
         ]:
             win.action_load_and_verify_benchmark(b_id)
             self.assertIn("VERIFIED (100% Passed)", win.diagnostics_view.toPlainText())
@@ -156,6 +159,12 @@ class TestGUIWidgets(unittest.TestCase):
         self.assertEqual(win.case_model.geometry.domain_type, "naca_airfoil")
         self.assertAlmostEqual(win.case_model.geometry.length, 2.2)
         self.assertIn("obstacle", win.viewport.patch_meshes)
+
+        # Test ParaView+ Transient Time-Series Animation scrubbing
+        win.viewport.mode_combo.setCurrentIndex(2)
+        win.viewport.time_slider.setValue(40)
+        self.assertAlmostEqual(win.viewport.time_phase, 0.40)
+        self.assertEqual(win.viewport.time_label.text(), "t* = 0.40")
 
 
 if __name__ == "__main__":

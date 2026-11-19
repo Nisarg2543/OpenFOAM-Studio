@@ -291,6 +291,28 @@ class NonNewtonianSettings:
 
 
 @dataclass
+class ActuatorDiskSettings:
+    """Wind turbine / propeller actuator disk settings (constant/fvOptions actuationDiskSource)."""
+    enabled: bool = False
+    disk_zone_name: str = "windTurbineDiskZone"
+    rotor_radius_m: float = 0.22            # Rotor radius [m]
+    axial_induction_a: float = 0.3333       # Betz optimal axial induction factor a = 1/3
+    disk_dir: Tuple[float, float, float] = (1.0, 0.0, 0.0)
+
+
+@dataclass
+class CHTMultiRegionSettings:
+    """Conjugate Heat Transfer multi-region settings (constant/regionProperties)."""
+    enabled: bool = False
+    fluid_region_name: str = "airChannel"
+    solid_region_name: str = "aluminumPlate"
+    solid_conductivity_k: float = 205.0     # Aluminum 6061 thermal conductivity [W/(m K)]
+    solid_thickness_m: float = 0.025        # Solid plate thickness [m]
+    heat_flux_q_w_m2: float = 15000.0       # Bottom baseplate heat flux [W/m^2]
+    convective_h_w_m2k: float = 120.0       # Forced convection coefficient [W/(m^2 K)]
+
+
+@dataclass
 class CaseModel:
     """Master model representing the whole CFD study."""
     case_name: str = "Cavity_Or_Channel_Study"
@@ -309,6 +331,8 @@ class CaseModel:
     mhd: MHDSettings = field(default_factory=MHDSettings)
     radiation: RadiationSettings = field(default_factory=RadiationSettings)
     non_newtonian: NonNewtonianSettings = field(default_factory=NonNewtonianSettings)
+    actuator_disk: ActuatorDiskSettings = field(default_factory=ActuatorDiskSettings)
+    cht_multiregion: CHTMultiRegionSettings = field(default_factory=CHTMultiRegionSettings)
     turbulence_model: TurbulenceModelType = TurbulenceModelType.K_OMEGA_SST
     solver_settings: SolverSettings = field(default_factory=SolverSettings)
     force_coeffs: ForceCoeffsSettings = field(default_factory=ForceCoeffsSettings)
@@ -482,6 +506,32 @@ class CaseModel:
                 "rightWall": BoundaryCondition(name="rightWall", btype=BoundaryType.ISOTHERMAL_WALL, temperature=400.0),
                 "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.ADIABATIC_WALL, temperature=800.0),
                 "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.ADIABATIC_WALL, temperature=800.0),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+            }
+        elif dtype == "delaval_rocket_nozzle":
+            self.boundaries = {
+                "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(120.0, 0.0, 0.0), pressure=500000.0, temperature=300.0),
+                "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.WAVE_TRANSMISSIVE, pressure=46800.0, temperature=300.0),
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.SLIP_WALL),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.SLIP_WALL),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+            }
+        elif dtype == "wind_turbine_actuator":
+            self.boundaries = {
+                "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(10.0, 0.0, 0.0)),
+                "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0),
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.SLIP_WALL),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.SLIP_WALL),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.SYMMETRY),
+            }
+        elif dtype == "cht_cold_plate":
+            self.boundaries = {
+                "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(4.0, 0.0, 0.0), temperature=295.0),
+                "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0, temperature=295.0),
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.ADIABATIC_WALL, temperature=295.0),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.ADIABATIC_WALL, temperature=295.0),
+                "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.ISOTHERMAL_WALL, temperature=365.0),
                 "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
             }
         else:

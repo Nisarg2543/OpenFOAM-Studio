@@ -222,7 +222,7 @@ class MeshBuilder:
                 "topWall": top_merged,
                 "frontAndBack": front_and_back,
             }
-        elif config.domain_type in ("venturi_nozzle", "non_newtonian_stenosis"):
+        elif config.domain_type in ("venturi_nozzle", "non_newtonian_stenosis", "delaval_rocket_nozzle"):
             nx_pts = 50
             xs = np.linspace(0.0, L, nx_pts)
             constrict = (1.0 - config.throat_ratio) * 0.5 * H * np.exp(-((xs - 0.5 * L) / (0.18 * L)) ** 2)
@@ -362,6 +362,41 @@ class MeshBuilder:
                 "bottomWall": bottom,
                 "topWall": top,
                 "obstacle": holder,
+                "frontAndBack": front_and_back,
+            }
+        elif config.domain_type == "wind_turbine_actuator":
+            rotor_disk = pv.Cylinder(
+                center=(0.35 * L, 0.52 * H, 0.5 * W),
+                direction=(1, 0, 0),
+                radius=min(0.24 * H, 0.45 * W),
+                height=0.04 * L,
+                resolution=32,
+            ).triangulate()
+            tower = pv.Cylinder(
+                center=(0.35 * L, 0.25 * H, 0.5 * W),
+                direction=(0, 1, 0),
+                radius=0.025 * H,
+                height=0.50 * H,
+                resolution=16,
+            ).triangulate()
+            patch_meshes = {
+                "inlet": left_or_inlet,
+                "outlet": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "obstacle": rotor_disk.merge(tower),
+                "frontAndBack": front_and_back,
+            }
+        elif config.domain_type == "cht_cold_plate":
+            solid_plate = pv.Box(
+                bounds=(0.15 * L, 0.85 * L, 0.0, 0.14 * H, 0.0, W)
+            ).extract_surface(algorithm="dataset_surface").triangulate()
+            patch_meshes = {
+                "inlet": left_or_inlet,
+                "outlet": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "obstacle": solid_plate,
                 "frontAndBack": front_and_back,
             }
         elif config.domain_type in ("poiseuille_channel", "mhd_hartmann_channel") or r <= 0.0:
