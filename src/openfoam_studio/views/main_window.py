@@ -19,6 +19,7 @@ from openfoam_studio.views.force_plot import ForcePlotWidget
 from openfoam_studio.views.probe_plot import ProbePlotWidget
 from openfoam_studio.views.blockmesh_dialog import BlockMeshStudioDialog
 from openfoam_studio.views.snappy_refinement_dialog import SnappyRefinementDialog
+from openfoam_studio.views.dict_editor import DictionaryEditorWidget
 from openfoam_studio.core.generator import CaseGenerator
 from openfoam_studio.core.mesh_builder import MeshBuilder
 from openfoam_studio.core.runner import OpenFOAMRunner
@@ -30,8 +31,10 @@ from openfoam_studio.core.mesh_quality import MeshQualityInspector
 from openfoam_studio.core.compressible import CompressibleCalculator
 from openfoam_studio.core.benchmarks import BenchmarkSuite
 from openfoam_studio.core.foam_reader import OpenFOAMCaseReader
+from openfoam_studio.core.foam_field_reader import OpenFOAMFieldReader
 from openfoam_studio.core.post_processor import PostProcessingEngine
 from openfoam_studio.core.parametric_sweep import ParametricSweepRunner
+from openfoam_studio.core.solver_env import SolverEnvironmentInspector
 
 
 class MainWindow(QMainWindow):
@@ -219,6 +222,10 @@ class MainWindow(QMainWindow):
         btn_diag_bench.clicked.connect(self.action_verify_all_benchmarks)
         diag_toolbar.addWidget(btn_diag_bench)
 
+        btn_diag_env = QPushButton("Solver & Docker Preflight")
+        btn_diag_env.clicked.connect(self.action_solver_env_preflight)
+        diag_toolbar.addWidget(btn_diag_env)
+
         diag_toolbar.addStretch()
         diag_layout.addLayout(diag_toolbar)
 
@@ -234,6 +241,13 @@ class MainWindow(QMainWindow):
         )
         diag_layout.addWidget(self.diagnostics_view)
         self.bottom_tabs.addTab(diag_container, "Diagnostics & Verification")
+
+        # Tab 6: Docked OpenFOAM Dictionary IDE & Syntax Validator
+        self.dict_editor = DictionaryEditorWidget(self)
+        self.dict_editor.dictionary_saved.connect(
+            lambda rel: self.status_bar.showMessage(f"Saved & validated OpenFOAM dictionary: {rel}")
+        )
+        self.bottom_tabs.addTab(self.dict_editor, "Dictionaries IDE")
 
         self.bottom_dock.setWidget(self.bottom_tabs)
         self.bottom_dock.setMinimumHeight(250)
@@ -365,6 +379,10 @@ class MainWindow(QMainWindow):
         act_dossier = QAction("Generate &Engineering Dossier Report (.md)...", self)
         act_dossier.triggered.connect(self.action_generate_engineering_dossier)
         solver_menu.addAction(act_dossier)
+
+        act_env = QAction("Solver &Environment & Docker Preflight...", self)
+        act_env.triggered.connect(self.action_solver_env_preflight)
+        solver_menu.addAction(act_env)
 
         # --- Benchmarks Menu ---
         bench_menu = menu_bar.addMenu("&Benchmarks")
@@ -685,15 +703,34 @@ class MainWindow(QMainWindow):
         self._show_docked_diagnostics(html)
         self.status_bar.showMessage(f"Saved Engineering Dossier to {dossier_path.name}")
 
+    def action_solver_env_preflight(self):
+        """Inspect local OpenFOAM binaries, MPI, and Docker/OrbStack runtime in docked panel."""
+        env = SolverEnvironmentInspector.inspect(check_docker_daemon=False)
+        solvers_str = ", ".join(env.native_solvers_found) if env.native_solvers_found else "None detected on PATH"
+        mesh_str = ", ".join(env.native_meshing_found) if env.native_meshing_found else "None detected on PATH"
+        docker_status = "Detected" if env.docker_cli_found else "Not installed"
+        html = (
+            f"<b>Solver Environment & Execution Backend Preflight</b><br><br>"
+            f"• <b>Active Execution Backend:</b> <span style='color:#00E5FF;'><b>{env.active_backend}</b></span><br>"
+            f"• <b>Host CPU Cores:</b> {env.cpu_cores} logical cores &nbsp;|&nbsp; "
+            f"<b>MPI Parallel (mpirun):</b> {'Available' if env.mpi_available else 'Not detected'}<br>"
+            f"• <b>Native OpenFOAM Solvers:</b> {solvers_str}<br>"
+            f"• <b>Native OpenFOAM Meshing Tools:</b> {mesh_str}<br>"
+            f"• <b>Docker / OrbStack CLI:</b> {docker_status}<br>"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(f"Solver Preflight: {env.active_backend}")
+
     def action_generate_case(self):
-        """Export case directory structure."""
+        """Export case directory structure and populate the live Dictionaries IDE."""
         generator = CaseGenerator(self.case_model)
         generated = generator.generate_case_files(self.case_output_dir)
+        self.dict_editor.set_case_directory(self.case_output_dir)
         self.console.append(f"\n[OpenFOAM Studio] Successfully exported {len(generated)} files to {self.case_output_dir}:\n")
         for rel_path in generated:
             self.console.append(f"  ✓ {rel_path}")
         self.status_bar.showMessage(f"Case dictionaries generated in {self.case_output_dir.name}")
-        self.bottom_tabs.setCurrentIndex(1)
+        self.bottom_tabs.setCurrentIndex(5)
 
     def action_build_mesh(self):
         """Run Gmsh to generate 3D mesh file."""
@@ -820,6 +857,7 @@ class MainWindow(QMainWindow):
             self.probe_plot.probe_type_combo.setCurrentIndex(0)
 
         report = BenchmarkSuite.verify_benchmark(benchmark_id, self.case_output_dir)
+        self.dict_editor.set_case_directory(self.case_output_dir / self.case_model.case_name)
 
         checks_html = "".join(
             f"• <span style='color:{'#00E676' if ok else '#FF5252'};'><b>{'PASS' if ok else 'FAIL'}</b></span> — {name}: <i>{detail}</i><br>"

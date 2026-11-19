@@ -23,8 +23,11 @@ from openfoam_studio.core.probes import ProbeExtractor
 from openfoam_studio.core.compressible import CompressibleCalculator
 from openfoam_studio.core.benchmarks import BenchmarkSuite
 from openfoam_studio.core.foam_reader import OpenFOAMCaseReader
+from openfoam_studio.core.foam_field_reader import OpenFOAMFieldReader
 from openfoam_studio.core.post_processor import PostProcessingEngine
 from openfoam_studio.core.parametric_sweep import ParametricSweepRunner
+from openfoam_studio.core.dict_validator import OpenFOAMDictValidator
+from openfoam_studio.core.solver_env import SolverEnvironmentInspector
 
 
 class TestOpenFOAMStudioCore(unittest.TestCase):
@@ -399,6 +402,56 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
         rep_vent = ParametricSweepRunner.run_sweep_for_model(venturi_model)
         self.assertEqual(len(rep_vent.points), 5)
         self.assertGreater(rep_vent.points[0].peak_velocity_ms, rep_vent.points[-1].peak_velocity_ms)
+
+    def test_openfoam_dict_validator(self):
+        model = BenchmarkSuite.create_benchmark_model("naca0012_airfoil")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            files = CaseGenerator(model).generate_case_files(Path(tmp_dir))
+            for rel, fpath in files.items():
+                res = OpenFOAMDictValidator.validate_text(Path(fpath).read_text(encoding="utf-8"), rel)
+                self.assertTrue(res.is_valid, msg=f"Generated {rel} had syntax errors: {res.issues}")
+
+        bad_res = OpenFOAMDictValidator.validate_text("FoamFile { version 2.0;\n internalField uniform NaN;", "0/p")
+        self.assertFalse(bad_res.is_valid)
+        self.assertGreaterEqual(bad_res.error_count, 2)
+
+    def test_openfoam_field_and_polymesh_reader(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cdir = Path(tmp_dir)
+            (cdir / "0").mkdir()
+            (cdir / "50").mkdir()
+            (cdir / "constant" / "polyMesh").mkdir(parents=True)
+
+            (cdir / "constant" / "polyMesh" / "points").write_text(
+                "FoamFile { version 2.0; class vectorField; }\n3\n(\n(0 0 0)\n(1 0 0)\n(1 1 0)\n)\n",
+                encoding="utf-8",
+            )
+            (cdir / "50" / "p").write_text(
+                "FoamFile { version 2.0; class volScalarField; object p; }\n"
+                "internalField nonuniform List<scalar> 3 (100.5 50.25 0.0);\n",
+                encoding="utf-8",
+            )
+            (cdir / "50" / "U").write_text(
+                "FoamFile { version 2.0; class volVectorField; object U; }\n"
+                "internalField nonuniform List<vector> 3 ((1 0 0) (2 0.5 0) (3 -0.5 0));\n",
+                encoding="utf-8",
+            )
+
+            times = OpenFOAMFieldReader.list_solved_time_directories(cdir)
+            self.assertEqual(times, ["0", "50"])
+            snap = OpenFOAMFieldReader.load_time_step_fields(cdir, "50")
+            self.assertEqual(snap.n_points, 3)
+            self.assertIn("p", snap.fields)
+            self.assertIn("U", snap.fields)
+            self.assertEqual(snap.fields["p"].shape, (3,))
+            self.assertEqual(snap.fields["U"].shape, (3, 3))
+            self.assertAlmostEqual(float(snap.fields["p"][0]), 100.5)
+            self.assertAlmostEqual(float(snap.fields["U"][2, 0]), 3.0)
+
+    def test_solver_environment_inspector(self):
+        env = SolverEnvironmentInspector.inspect(check_docker_daemon=False)
+        self.assertGreaterEqual(env.cpu_cores, 1)
+        self.assertTrue(len(env.active_backend) > 0)
 
 
 if __name__ == "__main__":

@@ -166,6 +166,13 @@ class TestGUIWidgets(unittest.TestCase):
         self.assertAlmostEqual(win.viewport.time_phase, 0.40)
         self.assertEqual(win.viewport.time_label.text(), "t* = 0.40")
 
+        # Test Phase 6: Docked Dictionaries IDE & Solver Preflight
+        win.action_generate_case()
+        self.assertGreater(win.dict_editor.file_list.count(), 5)
+        self.assertTrue(win.dict_editor.validate_current_buffer())
+        win.action_solver_env_preflight()
+        self.assertIn("Solver Environment & Execution Backend Preflight", win.diagnostics_view.toPlainText())
+
 
 if __name__ == "__main__":
     unittest.main()
