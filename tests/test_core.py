@@ -453,6 +453,33 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
         self.assertGreaterEqual(env.cpu_cores, 1)
         self.assertTrue(len(env.active_backend) > 0)
 
+    def test_all_twenty_seven_cases_zero_dict_issues(self):
+        """Strict audit: every generated dictionary across all 27 cases has 0 errors, 0 warnings, and valid solver fields."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_root = Path(tmp_dir)
+            for b_id, _, _ in BenchmarkSuite.BENCHMARK_LIST:
+                model = BenchmarkSuite.create_benchmark_model(b_id)
+                files = CaseGenerator(model).generate_case_files(tmp_root / model.case_name)
+                for rel, fpath in files.items():
+                    val = OpenFOAMDictValidator.validate_text(Path(fpath).read_text(encoding="utf-8"), rel)
+                    self.assertTrue(val.is_valid, msg=f"{b_id}/{rel}: {val.issues}")
+                    self.assertEqual(val.warning_count, 0, msg=f"{b_id}/{rel} warnings: {val.issues}")
+                solver = model.solver_settings.solver.value
+                if solver in ("interFoam", "buoyantSimpleFoam"):
+                    self.assertIn("0/p_rgh", files, msg=f"{b_id} missing 0/p_rgh")
+                if solver == "interFoam":
+                    tp = Path(files["constant/transportProperties"]).read_text(encoding="utf-8")
+                    self.assertIn("phases", tp)
+                    self.assertIn("sigma", tp)
+                if solver == "rhoSimpleFoam":
+                    p_txt = Path(files["0/p"]).read_text(encoding="utf-8")
+                    self.assertIn("[1 -1 -2 0 0 0 0]", p_txt)
+                if solver == "pimpleFoam":
+                    fvsol = Path(files["system/fvSolution"]).read_text(encoding="utf-8")
+                    self.assertIn("PIMPLE", fvsol)
+                if model.turbulence_model.value == "kEpsilon":
+                    self.assertIn("0/epsilon", files, msg=f"{b_id} kEpsilon missing 0/epsilon")
+
 
 if __name__ == "__main__":
     unittest.main()

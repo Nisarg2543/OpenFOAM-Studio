@@ -90,8 +90,11 @@ class OpenFOAMDictValidator:
                 )
 
             # Check simple single-line scalar/keyword assignments missing trailing semicolon
+            # (skip items inside parenthesized OpenFOAM lists like setFieldsDict fieldValues)
+            in_paren_list = any(op == "(" for op, _ in stack)
             if (
-                not stripped.startswith("#")
+                not in_paren_list
+                and not stripped.startswith("#")
                 and not stripped.endswith((";", "{", "}", "(", ")", ","))
                 and len(stripped.split()) >= 2
                 and not any(ch in stripped for ch in ("{", "}", "(", ")"))

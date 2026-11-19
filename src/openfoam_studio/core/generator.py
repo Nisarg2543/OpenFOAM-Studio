@@ -76,7 +76,7 @@ boundaryField
 """
 
 P_TEMPLATE = HEADER_TEMPLATE + """
-dimensions      [0 2 -2 0 0 0 0];
+dimensions      {{ p_dimensions }};
 
 internalField   uniform {{ p_internal }};
 
@@ -171,6 +171,40 @@ boundaryField
     {% elif bc.btype == "noSlipWall" %}
         type            omegaWallFunction;
         value           uniform {{ omega_internal }};
+    {% elif bc.btype == "empty" %}
+        type            empty;
+    {% elif bc.btype == "symmetry" %}
+        type            symmetry;
+    {% else %}
+        type            zeroGradient;
+    {% endif %}
+    }
+{% endfor %}
+}
+
+// ************************************************************************* //
+"""
+
+EPSILON_TEMPLATE = HEADER_TEMPLATE + """
+dimensions      [0 2 -3 0 0 0 0];
+
+internalField   uniform {{ epsilon_internal }};
+
+boundaryField
+{
+{% for name, bc in boundaries.items() %}
+    {{ name }}
+    {
+    {% if bc.btype == "velocityInlet" %}
+        type            fixedValue;
+        value           uniform {{ bc.epsilon_val }};
+    {% elif bc.btype == "pressureOutlet" %}
+        type            inletOutlet;
+        inletValue      uniform {{ epsilon_internal }};
+        value           uniform {{ epsilon_internal }};
+    {% elif bc.btype == "noSlipWall" %}
+        type            epsilonWallFunction;
+        value           uniform {{ epsilon_internal }};
     {% elif bc.btype == "empty" %}
         type            empty;
     {% elif bc.btype == "symmetry" %}
@@ -474,7 +508,25 @@ regions
 """
 
 TRANSPORT_PROPERTIES_TEMPLATE = HEADER_TEMPLATE + """
-{% if non_newtonian %}
+{% if is_multiphase %}
+phases ({{ phase1_name }} {{ phase2_name }});
+
+{{ phase1_name }}
+{
+    transportModel  Newtonian;
+    nu              [0 2 -1 0 0 0 0] {{ phase1_nu }};
+    rho             [1 -3 0 0 0 0 0] {{ phase1_rho }};
+}
+
+{{ phase2_name }}
+{
+    transportModel  Newtonian;
+    nu              [0 2 -1 0 0 0 0] {{ phase2_nu }};
+    rho             [1 -3 0 0 0 0 0] {{ phase2_rho }};
+}
+
+sigma           [1 0 -2 0 0 0 0] {{ sigma }};
+{% elif non_newtonian %}
 transportModel  BirdCarreau;
 
 BirdCarreauCoeffs
@@ -579,7 +631,7 @@ functions
 FV_SCHEMES_TEMPLATE = HEADER_TEMPLATE + """
 ddtSchemes
 {
-    default         steadyState;
+    default         {% if is_transient %}Euler{% else %}steadyState{% endif %};
 }
 
 gradSchemes
@@ -595,6 +647,10 @@ divSchemes
     div(phi,U)      bounded Gauss linearUpwind grad(U);
     div(phi,k)      bounded Gauss upwind;
     div(phi,omega)  bounded Gauss upwind;
+    div(phi,epsilon) bounded Gauss upwind;
+    div(phi,T)      bounded Gauss linearUpwind grad(T);
+    div(phi,h)      bounded Gauss upwind;
+    div(phi,alpha)  Gauss vanLeer;
     div((nuEff*dev2(T(grad(U))))) Gauss linear;
 }
 
@@ -619,6 +675,20 @@ snGradSchemes
 FV_SOLUTION_TEMPLATE = HEADER_TEMPLATE + """
 solvers
 {
+{% if is_multiphase %}
+    "alpha.water.*"
+    {
+        nAlphaCorr      2;
+        nAlphaSubCycles 1;
+        cAlpha          1;
+        MULESCorr       yes;
+        nLimiterIter    3;
+        solver          smoothSolver;
+        smoother        symGaussSeidel;
+        tolerance       1e-08;
+        relTol          0;
+    }
+{% endif %}
     p
     {
         solver          GAMG;
@@ -626,8 +696,17 @@ solvers
         relTol          0.05;
         smoother        GaussSeidel;
     }
+{% if is_thermal or is_multiphase %}
+    p_rgh
+    {
+        solver          GAMG;
+        tolerance       {{ tol_p }};
+        relTol          0.05;
+        smoother        GaussSeidel;
+    }
+{% endif %}
 
-    "(U|k|omega)"
+    "(U|k|omega|epsilon|T|h|e)"
     {
         solver          smoothSolver;
         smoother        symGaussSeidel;
@@ -636,6 +715,15 @@ solvers
     }
 }
 
+{% if is_transient %}
+PIMPLE
+{
+    momentumPredictor yes;
+    nOuterCorrectors  1;
+    nCorrectors       2;
+    nNonOrthogonalCorrectors 0;
+}
+{% else %}
 SIMPLE
 {
     nNonOrthogonalCorrectors 0;
@@ -649,6 +737,7 @@ SIMPLE
         omega           {{ tol_omega }};
     }
 }
+{% endif %}
 
 relaxationFactors
 {
@@ -657,10 +746,14 @@ relaxationFactors
         U               0.7;
         k               0.7;
         omega           0.7;
+        epsilon         0.7;
+        T               0.7;
+        h               0.7;
     }
     fields
     {
         p               0.3;
+        p_rgh           0.3;
     }
 }
 
@@ -908,6 +1001,7 @@ boundary
 """
 
 FV_OPTIONS_TEMPLATE = HEADER_TEMPLATE + """
+{% if is_porous %}
 porosity1
 {
     type            explicitPorositySource;
@@ -938,6 +1032,7 @@ porosity1
         }
     }
 }
+{% endif %}
 {% if is_actuator_disk %}
 actuationDisk1
 {
@@ -1173,10 +1268,12 @@ class CaseGenerator:
             loader=DictLoader({
                 "0/U": U_TEMPLATE,
                 "0/p": P_TEMPLATE,
+                "0/p_rgh": P_TEMPLATE,
                 "0/T": T_TEMPLATE,
                 "0/alpha.water": ALPHA_WATER_TEMPLATE,
                 "0/k": K_TEMPLATE,
                 "0/omega": OMEGA_TEMPLATE,
+                "0/epsilon": EPSILON_TEMPLATE,
                 "0/nut": NUT_TEMPLATE,
                 "constant/g": G_TEMPLATE,
                 "constant/transportProperties": TRANSPORT_PROPERTIES_TEMPLATE,
@@ -1225,19 +1322,26 @@ class CaseGenerator:
         bc_view = {}
         for name, bc in self.model.boundaries.items():
             k_val, omega_val = bc.calculate_turbulence_values(ref_u)
+            eps_val = round(0.09 * k_val * omega_val, 6)
             bc_view[name] = {
                 "btype": bc.btype.value,
                 "velocity": bc.velocity,
                 "pressure": bc.pressure,
                 "temperature": bc.temperature,
                 "k_val": k_val,
-                "omega_val": omega_val
+                "omega_val": omega_val,
+                "epsilon_val": eps_val,
             }
+        eps_int = round(0.09 * k_int * omega_int, 6)
 
         is_turbulent = self.model.turbulence_model != TurbulenceModelType.LAMINAR
+        is_kepsilon = self.model.turbulence_model == TurbulenceModelType.K_EPSILON
         is_thermal = self.model.solver_settings.solver == SolverType.BUOYANT_SIMPLE_FOAM
         is_multiphase = self.model.solver_settings.solver == SolverType.INTER_FOAM
         is_compressible = self.model.solver_settings.solver == SolverType.RHO_SIMPLE_FOAM
+        is_transient = self.model.solver_settings.solver in (SolverType.PIMPLE_FOAM, SolverType.INTER_FOAM)
+        p_dims = "[1 -1 -2 0 0 0 0]" if (is_compressible or is_thermal or is_multiphase) else "[0 2 -2 0 0 0 0]"
+        p_init = 101325.0 if is_compressible else 0.0
 
         files_to_render = [
             ("0/U", "volVectorField", "0", "U", {
@@ -1246,10 +1350,19 @@ class CaseGenerator:
             }),
             ("0/p", "volScalarField", "0", "p", {
                 "boundaries": bc_view,
-                "p_internal": 0.0
+                "p_internal": p_init,
+                "p_dimensions": p_dims,
             }),
             ("constant/transportProperties", "dictionary", "constant", "transportProperties", {
                 "nu": self.model.fluid.kinematic_viscosity,
+                "is_multiphase": is_multiphase,
+                "phase1_name": self.model.multiphase.phase1_name,
+                "phase1_nu": self.model.multiphase.phase1_nu,
+                "phase1_rho": self.model.multiphase.phase1_rho,
+                "phase2_name": self.model.multiphase.phase2_name,
+                "phase2_nu": self.model.multiphase.phase2_nu,
+                "phase2_rho": self.model.multiphase.phase2_rho,
+                "sigma": self.model.multiphase.surface_tension_sigma,
                 "non_newtonian": self.model.non_newtonian.enabled or self.model.geometry.domain_type == "non_newtonian_stenosis",
                 "nu0": self.model.non_newtonian.nu0,
                 "nu_inf": self.model.non_newtonian.nu_inf,
@@ -1277,12 +1390,17 @@ class CaseGenerator:
                 "l_ref": self.model.force_coeffs.l_ref,
                 "a_ref": self.model.force_coeffs.a_ref,
             }),
-            ("system/fvSchemes", "dictionary", "system", "fvSchemes", {}),
+            ("system/fvSchemes", "dictionary", "system", "fvSchemes", {
+                "is_transient": is_transient,
+            }),
             ("system/fvSolution", "dictionary", "system", "fvSolution", {
                 "tol_p": self.model.solver_settings.convergence_tolerance_p,
                 "tol_u": self.model.solver_settings.convergence_tolerance_u,
                 "tol_k": self.model.solver_settings.convergence_tolerance_k,
-                "tol_omega": self.model.solver_settings.convergence_tolerance_omega
+                "tol_omega": self.model.solver_settings.convergence_tolerance_omega,
+                "is_multiphase": is_multiphase,
+                "is_thermal": is_thermal,
+                "is_transient": is_transient,
             }),
             ("system/blockMeshDict", "dictionary", "system", "blockMeshDict", {
                 "domain_type": self.model.geometry.domain_type,
@@ -1344,6 +1462,11 @@ class CaseGenerator:
 
         if is_multiphase:
             files_to_render.extend([
+                ("0/p_rgh", "volScalarField", "0", "p_rgh", {
+                    "boundaries": bc_view,
+                    "p_internal": 0.0,
+                    "p_dimensions": "[1 -1 -2 0 0 0 0]",
+                }),
                 ("0/alpha.water", "volScalarField", "0", "alpha.water", {
                     "boundaries": bc_view
                 }),
@@ -1357,6 +1480,11 @@ class CaseGenerator:
 
         if is_thermal:
             files_to_render.extend([
+                ("0/p_rgh", "volScalarField", "0", "p_rgh", {
+                    "boundaries": bc_view,
+                    "p_internal": 0.0,
+                    "p_dimensions": "[1 -1 -2 0 0 0 0]",
+                }),
                 ("0/T", "volScalarField", "0", "T", {
                     "boundaries": bc_view,
                     "t_internal": self.model.fluid.reference_temperature
@@ -1365,19 +1493,31 @@ class CaseGenerator:
             ])
 
         if is_turbulent:
-            files_to_render.extend([
+            files_to_render.append(
                 ("0/k", "volScalarField", "0", "k", {
                     "boundaries": bc_view,
                     "k_internal": k_int
-                }),
-                ("0/omega", "volScalarField", "0", "omega", {
-                    "boundaries": bc_view,
-                    "omega_internal": omega_int
-                }),
+                })
+            )
+            if is_kepsilon:
+                files_to_render.append(
+                    ("0/epsilon", "volScalarField", "0", "epsilon", {
+                        "boundaries": bc_view,
+                        "epsilon_internal": eps_int
+                    })
+                )
+            else:
+                files_to_render.append(
+                    ("0/omega", "volScalarField", "0", "omega", {
+                        "boundaries": bc_view,
+                        "omega_internal": omega_int
+                    })
+                )
+            files_to_render.append(
                 ("0/nut", "volScalarField", "0", "nut", {
                     "boundaries": bc_view
-                }),
-            ])
+                })
+            )
 
         is_porous = self.model.porous_media.enabled or self.model.geometry.domain_type == "porous_plug_channel"
         is_actuator = self.model.actuator_disk.enabled or self.model.geometry.domain_type == "wind_turbine_actuator"
@@ -1389,6 +1529,7 @@ class CaseGenerator:
             disk_area = round(math.pi * (self.model.actuator_disk.rotor_radius_m ** 2), 4)
             files_to_render.append((
                 "constant/fvOptions", "dictionary", "constant", "fvOptions", {
+                    "is_porous": is_porous,
                     "zone_name": self.model.porous_media.zone_name,
                     "darcy_d": self.model.porous_media.darcy_d,
                     "forchheimer_f": self.model.porous_media.forchheimer_f,
