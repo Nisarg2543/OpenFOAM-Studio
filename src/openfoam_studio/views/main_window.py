@@ -35,6 +35,7 @@ from openfoam_studio.core.foam_field_reader import OpenFOAMFieldReader
 from openfoam_studio.core.post_processor import PostProcessingEngine
 from openfoam_studio.core.parametric_sweep import ParametricSweepRunner
 from openfoam_studio.core.solver_env import SolverEnvironmentInspector
+from openfoam_studio.core.grid_convergence import GridConvergenceEngine
 
 
 class MainWindow(QMainWindow):
@@ -226,6 +227,10 @@ class MainWindow(QMainWindow):
         btn_diag_env.clicked.connect(self.action_solver_env_preflight)
         diag_toolbar.addWidget(btn_diag_env)
 
+        btn_diag_gci = QPushButton("Grid Independence (Roache GCI)")
+        btn_diag_gci.clicked.connect(self.action_run_grid_convergence_study)
+        diag_toolbar.addWidget(btn_diag_gci)
+
         diag_toolbar.addStretch()
         diag_layout.addLayout(diag_toolbar)
 
@@ -350,6 +355,10 @@ class MainWindow(QMainWindow):
         act_aspect_heat.triggered.connect(lambda: self.viewport.mode_combo.setCurrentIndex(5))
         mesh_menu.addAction(act_aspect_heat)
 
+        act_gci = QAction("Run &Grid Independence Study (Roache GCI)...", self)
+        act_gci.triggered.connect(self.action_run_grid_convergence_study)
+        mesh_menu.addAction(act_gci)
+
         # --- Solver Menu ---
         solver_menu = menu_bar.addMenu("&Study")
         act_run = QAction("&Run simpleFoam", self)
@@ -451,6 +460,7 @@ class MainWindow(QMainWindow):
     def _init_connections(self):
         self.model_tree.node_selected.connect(self._on_tree_selected)
         self.property_panel.model_modified.connect(self._on_model_modified)
+        self.viewport.patch_selected.connect(self._on_viewport_patch_picked)
 
         # Runner signals
         self.runner.log_received.connect(self._on_log_received)
@@ -463,6 +473,15 @@ class MainWindow(QMainWindow):
         self.property_panel.show_node_properties(category, key)
         if category == "boundary":
             self.viewport.highlight_patch(key)
+
+    def _on_viewport_patch_picked(self, patch_name: str):
+        """Open boundary condition properties when a patch is picked in the 3D Viewport."""
+        if patch_name in self.case_model.boundaries:
+            self.property_panel.show_node_properties("boundary", patch_name)
+            item = self.model_tree.boundary_items.get(patch_name)
+            if item:
+                self.model_tree.tree.setCurrentItem(item)
+            self.status_bar.showMessage(f"Picked 3D Boundary Patch: {patch_name}")
         elif category == "results":
             if key == "velocity":
                 self.viewport.mode_combo.setCurrentIndex(2)
@@ -720,6 +739,34 @@ class MainWindow(QMainWindow):
         )
         self._show_docked_diagnostics(html)
         self.status_bar.showMessage(f"Solver Preflight: {env.active_backend}")
+
+    def action_run_grid_convergence_study(self):
+        """Run a 3-grid Roache (1994) GCI & Richardson Extrapolation study in the docked panel."""
+        rep = GridConvergenceEngine.run_gci_study(self.case_model)
+        rows = "".join(
+            f"• <b>{lv.level_name}:</b> {lv.cells_x}×{lv.cells_y}×{lv.cells_z} ({lv.total_cells:,} cells, "
+            f"h = {lv.grid_spacing_h * 1000:.2f} mm) &rarr; "
+            f"{rep.qoi_name} = <b>{lv.qoi_value:.4f} {rep.qoi_unit}</b> "
+            f"(Error vs Continuum = {lv.rel_error_to_ext_pct:.2f}%)<br>"
+            for lv in rep.levels
+        )
+        status_str = "ASYMPTOTIC GRID INDEPENDENCE ACHIEVED" if rep.is_grid_independent else "REFINEMENT RECOMMENDED"
+        html = (
+            f"<b>Roache (1994) 3-Grid Convergence Index (GCI) & Richardson Extrapolation</b><br>"
+            f"<b>Case:</b> {rep.case_name} &nbsp;|&nbsp; <b>Quantity of Interest:</b> {rep.qoi_name}<br>"
+            f"<b>Status:</b> <span style='color:#00E676;'><b>{status_str}</b></span><br><br>"
+            f"• <b>Grid Refinement Ratio (r):</b> {rep.refinement_ratio_r:.2f}<br>"
+            f"• <b>Observed Order of Accuracy (p):</b> <span style='color:#00E5FF;'><b>{rep.observed_order_p:.2f}</b></span> (2nd-order FVM theoretical = 2.00)<br>"
+            f"• <b>Richardson Extrapolated Continuum Value (f<sub>ext</sub>):</b> <b>{rep.richardson_extrapolated_f:.4f} {rep.qoi_unit}</b><br>"
+            f"• <b>Coarse-to-Medium GCI<sub>32</sub>:</b> {rep.gci_coarse_med_pct:.3f}% &nbsp;|&nbsp; "
+            f"<b>Medium-to-Fine GCI<sub>21</sub>:</b> <span style='color:#FFD54F;'><b>{rep.gci_med_fine_pct:.3f}%</b></span><br>"
+            f"• <b>Asymptotic Range Ratio GCI<sub>32</sub> / (r<sup>p</sup> GCI<sub>21</sub>):</b> {rep.asymptotic_ratio:.4f} (Target &approx; 1.000)<br><br>"
+            f"<b>3-Level Mesh Refinement Table:</b><br>{rows}"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(
+            f"Roache GCI Study: p = {rep.observed_order_p:.2f}, GCI_fine = {rep.gci_med_fine_pct:.3f}%, Asymptotic Ratio = {rep.asymptotic_ratio:.3f}"
+        )
 
     def action_generate_case(self):
         """Export case directory structure and populate the live Dictionaries IDE."""

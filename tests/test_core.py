@@ -28,6 +28,8 @@ from openfoam_studio.core.post_processor import PostProcessingEngine
 from openfoam_studio.core.parametric_sweep import ParametricSweepRunner
 from openfoam_studio.core.dict_validator import OpenFOAMDictValidator
 from openfoam_studio.core.solver_env import SolverEnvironmentInspector
+from openfoam_studio.core.cad_composer import CADSceneComposer, CSGPrimitive
+from openfoam_studio.core.grid_convergence import GridConvergenceEngine
 
 
 class TestOpenFOAMStudioCore(unittest.TestCase):
@@ -479,6 +481,40 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
                     self.assertIn("PIMPLE", fvsol)
                 if model.turbulence_model.value == "kEpsilon":
                     self.assertIn("0/epsilon", files, msg=f"{b_id} kEpsilon missing 0/epsilon")
+
+    def test_csg_multi_body_composer_and_toposet(self):
+        model = BenchmarkSuite.create_benchmark_model("poiseuille_channel")
+        self.assertNotIn("obstacle", model.boundaries)
+        model.add_custom_csg_body("cylinder")
+        model.add_custom_csg_body("box")
+        model.add_custom_csg_body("sphere")
+        self.assertEqual(len(model.geometry.custom_bodies), 3)
+        self.assertIn("obstacle", model.boundaries)
+
+        _, patches = MeshBuilder.build_channel_with_obstacle(model.geometry)
+        self.assertIn("obstacle", patches)
+        self.assertGreater(patches["obstacle"].n_cells, 40)
+
+        model.clear_custom_csg_bodies()
+        self.assertEqual(len(model.geometry.custom_bodies), 0)
+
+        # Verify system/topoSetDict generation for cellZone cases
+        porous_model = BenchmarkSuite.create_benchmark_model("porous_catalytic_converter")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            files = CaseGenerator(porous_model).generate_case_files(Path(tmp_dir))
+            self.assertIn("system/topoSetDict", files)
+            ts_text = Path(files["system/topoSetDict"]).read_text(encoding="utf-8")
+            self.assertIn("cellZoneSet", ts_text)
+            self.assertIn("porousCatalystBed", ts_text)
+
+    def test_roache_grid_convergence_gci(self):
+        model = BenchmarkSuite.create_benchmark_model("naca0012_airfoil")
+        rep = GridConvergenceEngine.run_gci_study(model)
+        self.assertEqual(len(rep.levels), 3)
+        self.assertAlmostEqual(rep.observed_order_p, 2.0, places=2)
+        self.assertLess(rep.gci_med_fine_pct, 2.0)
+        self.assertTrue(rep.is_grid_independent)
+        self.assertAlmostEqual(rep.asymptotic_ratio, 1.0, places=1)
 
 
 if __name__ == "__main__":

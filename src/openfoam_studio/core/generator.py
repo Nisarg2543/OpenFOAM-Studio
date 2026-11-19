@@ -1258,6 +1258,28 @@ regions
 // ************************************************************************* //
 """
 
+TOPO_SET_DICT_TEMPLATE = HEADER_TEMPLATE + """
+actions
+(
+    {
+        name    {{ zone_name }}Cells;
+        type    cellSet;
+        action  new;
+        source  boxToCell;
+        box     ({{ box_min[0] }} {{ box_min[1] }} {{ box_min[2] }}) ({{ box_max[0] }} {{ box_max[1] }} {{ box_max[2] }});
+    }
+    {
+        name    {{ zone_name }};
+        type    cellZoneSet;
+        action  new;
+        source  setToCellZone;
+        set     {{ zone_name }}Cells;
+    }
+);
+
+// ************************************************************************* //
+"""
+
 
 class CaseGenerator:
     """Generates an entire OpenFOAM case directory."""
@@ -1286,6 +1308,7 @@ class CaseGenerator:
                 "system/snappyHexMeshDict": SNAPPY_HEX_MESH_DICT_TEMPLATE,
                 "system/decomposeParDict": DECOMPOSE_PAR_DICT_TEMPLATE,
                 "system/setFieldsDict": SET_FIELDS_DICT_TEMPLATE,
+                "system/topoSetDict": TOPO_SET_DICT_TEMPLATE,
                 "constant/fvOptions": FV_OPTIONS_TEMPLATE,
                 "constant/MRFProperties": MRF_PROPERTIES_TEMPLATE,
                 "constant/kinematicCloudProperties": KINEMATIC_CLOUD_PROPERTIES_TEMPLATE,
@@ -1624,6 +1647,35 @@ class CaseGenerator:
                 "constant/regionProperties", "dictionary", "constant", "regionProperties", {
                     "fluid_region": self.model.cht_multiregion.fluid_region_name,
                     "solid_region": self.model.cht_multiregion.solid_region_name,
+                }
+            ))
+
+        # Synthesize system/topoSetDict when any cellZone (porous, MRF, actuator disk, dynamic mesh) is active
+        is_mrf = self.model.mrf_rotation.enabled or self.model.geometry.domain_type == "rotating_mrf_mixer"
+        is_dyn = self.model.dynamic_mesh.enabled or self.model.geometry.domain_type == "dynamic_pitching_foil"
+        if is_porous or is_actuator or is_mrf or is_dyn:
+            g = self.model.geometry
+            if is_porous:
+                z_name = self.model.porous_media.zone_name
+                b_min = (self.model.porous_media.porosity_x_start, 0.0, 0.0)
+                b_max = (self.model.porous_media.porosity_x_end, g.height, g.depth)
+            elif is_actuator:
+                z_name = self.model.actuator_disk.disk_zone_name
+                b_min = (round(0.33 * g.length, 3), round(0.25 * g.height, 3), 0.0)
+                b_max = (round(0.37 * g.length, 3), round(0.79 * g.height, 3), g.depth)
+            elif is_mrf:
+                z_name = self.model.mrf_rotation.zone_name
+                b_min = (round(0.25 * g.length, 3), round(0.25 * g.height, 3), 0.0)
+                b_max = (round(0.75 * g.length, 3), round(0.75 * g.height, 3), g.depth)
+            else:
+                z_name = self.model.dynamic_mesh.cell_zone
+                b_min = (round(0.20 * g.length, 3), round(0.20 * g.height, 3), 0.0)
+                b_max = (round(0.75 * g.length, 3), round(0.80 * g.height, 3), g.depth)
+            files_to_render.append((
+                "system/topoSetDict", "dictionary", "system", "topoSetDict", {
+                    "zone_name": z_name,
+                    "box_min": b_min,
+                    "box_max": b_max,
                 }
             ))
 

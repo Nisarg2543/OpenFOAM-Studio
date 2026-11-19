@@ -3,7 +3,7 @@
 from typing import Optional
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit, QComboBox,
-    QDoubleSpinBox, QSpinBox, QLabel, QGroupBox, QScrollArea
+    QDoubleSpinBox, QSpinBox, QLabel, QGroupBox, QScrollArea, QPushButton
 )
 from PySide6.QtCore import Signal
 
@@ -377,7 +377,47 @@ class PropertyPanel(QWidget):
             form.addRow("Compression Ramp Angle (θ):", wa_spin)
 
         self.container_layout.addWidget(box)
+
+        # Phase 7: 3D Multi-Body CSG Scene Composer
+        csg_box = QGroupBox("3D Multi-Body CSG Scene Composer")
+        csg_layout = QVBoxLayout(csg_box)
+        count_lbl = QLabel(f"Custom 3D Bodies in Domain: {len(geom.custom_bodies)}")
+        count_lbl.setStyleSheet("color: #00E5FF; font-weight: bold;")
+        csg_layout.addWidget(count_lbl)
+
+        row1 = QHBoxLayout()
+        for shape_key, btn_label in [
+            ("cylinder", "+ Cylinder"),
+            ("box", "+ Box Baffle"),
+            ("sphere", "+ Sphere"),
+            ("cone", "+ Cone"),
+        ]:
+            btn_add = QPushButton(btn_label)
+            btn_add.clicked.connect(lambda checked=False, sk=shape_key: self._add_csg_body(sk))
+            row1.addWidget(btn_add)
+        csg_layout.addLayout(row1)
+
+        if geom.custom_bodies:
+            btn_clear = QPushButton("Clear Custom Bodies")
+            btn_clear.clicked.connect(self._clear_csg_bodies)
+            csg_layout.addWidget(btn_clear)
+
+        self.container_layout.addWidget(csg_box)
         self.container_layout.addStretch()
+
+    def _add_csg_body(self, shape: str):
+        if not self.current_model:
+            return
+        self.current_model.add_custom_csg_body(shape)
+        self.model_modified.emit()
+        self.show_node_properties("geometry", "domain")
+
+    def _clear_csg_bodies(self):
+        if not self.current_model:
+            return
+        self.current_model.clear_custom_csg_bodies()
+        self.model_modified.emit()
+        self.show_node_properties("geometry", "domain")
 
     def _update_geom(self, field: str, value: float):
         setattr(self.current_model.geometry, field, value)

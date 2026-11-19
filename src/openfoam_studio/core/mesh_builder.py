@@ -10,6 +10,7 @@ import pyvista as pv
 import gmsh
 
 from openfoam_studio.models.case_model import GeometryConfig
+from openfoam_studio.core.cad_composer import CADSceneComposer, CSGPrimitive
 
 
 class MeshBuilder:
@@ -417,6 +418,25 @@ class MeshBuilder:
                 "obstacle": cylinder,
                 "frontAndBack": front_and_back,
             }
+
+        # Merge any user-composed 3D CSG solid bodies into the obstacle patch
+        if config.custom_bodies:
+            prims = [
+                CSGPrimitive(
+                    name=str(b.get("name", "body")),
+                    shape=str(b.get("shape", "cylinder")),
+                    center=tuple(b.get("center", (0.5 * L, 0.5 * H, 0.5 * W))),
+                    radius=float(b.get("radius", 0.05)),
+                    dims=tuple(b.get("dims", (0.1, 0.1, W))),
+                )
+                for b in config.custom_bodies
+            ]
+            csg_mesh = CADSceneComposer.compose_custom_bodies(prims, W)
+            if csg_mesh is not None:
+                if "obstacle" in patch_meshes:
+                    patch_meshes["obstacle"] = patch_meshes["obstacle"].merge(csg_mesh)
+                else:
+                    patch_meshes["obstacle"] = csg_mesh
 
         # Tag patches with an integer ID for fast cell/point picking
         domain_parts = []

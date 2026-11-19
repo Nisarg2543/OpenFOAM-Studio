@@ -173,6 +173,16 @@ class TestGUIWidgets(unittest.TestCase):
         win.action_solver_env_preflight()
         self.assertIn("Solver Environment & Execution Backend Preflight", win.diagnostics_view.toPlainText())
 
+        # Test Phase 7: Roache GCI Grid Convergence, 3D Patch Picking & Multi-Body CSG Composer
+        win.action_run_grid_convergence_study()
+        self.assertIn("Roache (1994) 3-Grid Convergence Index", win.diagnostics_view.toPlainText())
+        win.viewport.pick_patch_combo.setCurrentIndex(1)
+        self.assertEqual(win.property_panel.active_category, "boundary")
+        win.property_panel._add_csg_body("box")
+        self.assertEqual(len(win.case_model.geometry.custom_bodies), 1)
+        win.property_panel._clear_csg_bodies()
+        self.assertEqual(len(win.case_model.geometry.custom_bodies), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

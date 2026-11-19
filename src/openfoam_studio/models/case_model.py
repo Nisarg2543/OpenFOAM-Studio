@@ -170,6 +170,7 @@ class GeometryConfig:
     boundary_layers: BoundaryLayerSettings = field(default_factory=BoundaryLayerSettings)
     refinement_box: RefinementBox = field(default_factory=RefinementBox)
     cad_file_path: Optional[str] = None
+    custom_bodies: List[Dict[str, object]] = field(default_factory=list)
 
 
 @dataclass
@@ -536,3 +537,32 @@ class CaseModel:
             }
         else:
             self.setup_default_channel_boundaries()
+
+    def add_custom_csg_body(self, shape: str = "cylinder"):
+        """Add a 3D CSG solid primitive obstacle inside the flow domain and ensure an obstacle BC exists."""
+        g = self.geometry
+        idx = len(g.custom_bodies) + 1
+        # Stagger each added primitive along X and Y so multiple bodies don't overlap identically
+        frac_x = min(0.32 + 0.14 * idx, 0.85)
+        frac_y = 0.30 + 0.20 * (idx % 2)
+        cx = round(g.length * frac_x, 3)
+        cy = round(g.height * frac_y, 3)
+        cz = round(g.depth * 0.5, 3)
+        rad = round(min(g.length, g.height) * 0.08, 3)
+        g.custom_bodies.append({
+            "name": f"{shape}_{idx}",
+            "shape": shape,
+            "center": (cx, cy, cz),
+            "radius": rad,
+            "dims": (round(rad * 1.8, 3), round(rad * 2.2, 3), round(g.depth, 3)),
+        })
+        if "obstacle" not in self.boundaries:
+            self.boundaries["obstacle"] = BoundaryCondition(
+                name="obstacle",
+                btype=BoundaryType.NO_SLIP_WALL,
+            )
+
+    def clear_custom_csg_bodies(self):
+        """Remove all user-added CSG primitives and re-synchronize default domain boundaries."""
+        self.geometry.custom_bodies.clear()
+        self.sync_boundaries_for_domain()

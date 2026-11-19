@@ -167,6 +167,14 @@ class Viewport3D(QWidget):
         self.time_label = QLabel("t* = 0.00")
         self.time_label.setFixedWidth(64)
         anim_bar.addWidget(self.time_label)
+
+        anim_bar.addWidget(QLabel("  Pick Patch:"))
+        self.pick_patch_combo = QComboBox()
+        self.pick_patch_combo.setMinimumWidth(135)
+        self.pick_patch_combo.setToolTip("Select and highlight any 3D boundary patch to edit its boundary conditions")
+        self.pick_patch_combo.currentIndexChanged.connect(self._on_pick_patch_combo_changed)
+        anim_bar.addWidget(self.pick_patch_combo)
+
         main_layout.addLayout(anim_bar)
 
         self.time_phase: float = 0.0
@@ -243,6 +251,14 @@ class Viewport3D(QWidget):
         self.domain_mesh = domain
         self.patch_meshes = patches
 
+        if hasattr(self, "pick_patch_combo"):
+            self.pick_patch_combo.blockSignals(True)
+            self.pick_patch_combo.clear()
+            self.pick_patch_combo.addItem("(All Patches)", "")
+            for p_name in patches.keys():
+                self.pick_patch_combo.addItem(p_name, p_name)
+            self.pick_patch_combo.blockSignals(False)
+
         # If currently viewing a post-processing mode, refresh that mode on the new geometry
         if self.mode_combo.currentIndex() > 0:
             self._on_display_mode_changed(self.mode_combo.currentIndex())
@@ -284,8 +300,38 @@ class Viewport3D(QWidget):
                 name="wake_refinement_box"
             )
 
+        self._render_cellzone_overlay(model)
+
         self.plotter.reset_camera()
         self.plotter.render()
+
+    def _render_cellzone_overlay(self, model: CaseModel):
+        """Render translucent 3D wireframe overlay for active topoSet cellZones (porous, MRF, actuator disk)."""
+        g = model.geometry
+        if model.porous_media.enabled or g.domain_type == "porous_plug_channel":
+            z_box = pv.Box(bounds=(
+                model.porous_media.porosity_x_start, model.porous_media.porosity_x_end,
+                0.0, g.height, 0.0, g.depth
+            ))
+            self.plotter.add_mesh(z_box, color="#FF9100", style="wireframe", line_width=2.2, opacity=0.75, name="cellzone_porous")
+        elif model.mrf_rotation.enabled or g.domain_type == "rotating_mrf_mixer":
+            z_cyl = pv.Cylinder(
+                center=(0.5 * g.length, 0.5 * g.height, 0.5 * g.depth),
+                direction=(0, 0, 1),
+                radius=model.mrf_rotation.rotor_radius,
+                height=g.depth,
+                resolution=32,
+            )
+            self.plotter.add_mesh(z_cyl, color="#E040FB", style="wireframe", line_width=2.2, opacity=0.75, name="cellzone_mrf")
+
+    def _on_pick_patch_combo_changed(self, idx: int):
+        """Highlight selected boundary patch in 3D and emit patch_selected signal."""
+        p_name = self.pick_patch_combo.itemData(idx)
+        if p_name:
+            if self.mode_combo.currentIndex() != 0:
+                self.mode_combo.setCurrentIndex(0)
+            self.highlight_patch(p_name)
+            self.patch_selected.emit(p_name)
 
     def highlight_patch(self, patch_name: str):
         """Highlight a specific patch when selected in the model tree or viewport."""
