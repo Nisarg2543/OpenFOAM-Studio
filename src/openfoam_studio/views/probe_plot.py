@@ -1,5 +1,6 @@
 """Interactive 1D Line Probe and Boundary Layer Profile Charting Widget."""
 
+from pathlib import Path
 from typing import Optional
 import pyqtgraph as pg
 from PySide6.QtWidgets import (
@@ -31,7 +32,8 @@ class ProbePlotWidget(QWidget):
             "Wall-Normal Velocity U(y) vs Poiseuille Theory",
             "Centerline Pressure Drop p(x) vs Length",
             "Lid-Driven Cavity u(0.5, y) vs Ghia et al. (1982)",
-            "Backward-Facing Step Skin Friction Cf(x/H) & Reattachment"
+            "Backward-Facing Step Skin Friction Cf(x/H) & Reattachment",
+            "ParaView+ 3D Diagonal Line Rake (Plot Over Line)",
         ])
         toolbar.addWidget(self.probe_type_combo)
 
@@ -47,6 +49,11 @@ class ProbePlotWidget(QWidget):
         btn_sample = QPushButton("Sample Probe")
         btn_sample.clicked.connect(self.update_plot)
         toolbar.addWidget(btn_sample)
+
+        self.btn_export_csv = QPushButton("Export CSV")
+        self.btn_export_csv.setToolTip("Export active 1D line probe dataset to CSV")
+        self.btn_export_csv.clicked.connect(lambda: self.export_current_csv())
+        toolbar.addWidget(self.btn_export_csv)
 
         toolbar.addStretch()
         main_layout.addLayout(toolbar)
@@ -76,6 +83,7 @@ class ProbePlotWidget(QWidget):
         self.height = 0.5
         self.depth = 0.1
         self.u_inlet = 1.0
+        self.last_result: Optional[ProbeLineResult] = None
 
         self.probe_type_combo.currentIndexChanged.connect(self._on_probe_type_changed)
         self.update_plot()
@@ -127,7 +135,7 @@ class ProbePlotWidget(QWidget):
             self.plot_widget.setLabel("bottom", "Vertical coordinate y [m]")
             self.plot_widget.setLabel("left", "Horizontal Velocity u(0.5, y) [m/s]")
             self.plot_widget.setTitle("Lid-Driven Cavity Centerline Velocity vs Ghia et al. (1982) Benchmark")
-        else:  # Backward-Facing Step skin friction & reattachment
+        elif idx == 3:  # Backward-Facing Step skin friction & reattachment
             res = ProbeExtractor.extract_backward_step_skin_friction(
                 length=self.length,
                 depth=self.depth
@@ -135,9 +143,28 @@ class ProbePlotWidget(QWidget):
             self.plot_widget.setLabel("bottom", "Normalized Step Distance (x - x_step) / H [-]")
             self.plot_widget.setLabel("left", "Wall Skin Friction Coefficient Cf [-]")
             self.plot_widget.setTitle("Backward-Facing Step Wall Skin Friction (Reattachment at x_R/H = 6.1)")
+        else:  # ParaView+ 3D Diagonal Line Rake (Plot Over Line)
+            p1 = (0.05 * self.length, 0.05 * self.height, 0.1 * self.depth)
+            p2 = (0.95 * self.length, 0.95 * self.height, 0.9 * self.depth)
+            res = ProbeExtractor.sample_arbitrary_3d_line(
+                p1=p1,
+                p2=p2,
+                u_inlet=self.u_inlet,
+            )
+            self.plot_widget.setLabel("bottom", "3D Arc-Length Distance s [m]")
+            self.plot_widget.setLabel("left", "Sampled Field Magnitude [m/s]")
+            self.plot_widget.setTitle("ParaView+ 3D Diagonal Line Rake (Plot Over Line)")
 
+        self.last_result = res
         self.curve_cfd.setData(res.distances, res.values)
         if res.theoretical_values is not None:
             self.curve_theory.setData(res.distances, res.theoretical_values)
         else:
             self.curve_theory.setData([], [])
+
+    def export_current_csv(self, output_path: Optional[Path] = None) -> Path:
+        """Export the currently plotted 1D probe dataset to a CSV file."""
+        if self.last_result is None:
+            self.update_plot()
+        target = output_path or (Path.cwd() / "case_output" / "probe_line_data.csv")
+        return ProbeExtractor.export_probe_to_csv(self.last_result, target)

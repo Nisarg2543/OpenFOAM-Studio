@@ -36,6 +36,7 @@ from openfoam_studio.core.post_processor import PostProcessingEngine
 from openfoam_studio.core.parametric_sweep import ParametricSweepRunner
 from openfoam_studio.core.solver_env import SolverEnvironmentInspector
 from openfoam_studio.core.grid_convergence import GridConvergenceEngine
+from openfoam_studio.core.case_comparator import CaseComparatorEngine
 
 
 class MainWindow(QMainWindow):
@@ -231,6 +232,10 @@ class MainWindow(QMainWindow):
         btn_diag_gci.clicked.connect(self.action_run_grid_convergence_study)
         diag_toolbar.addWidget(btn_diag_gci)
 
+        btn_diag_cmp = QPushButton("Case Comparator (A vs B)")
+        btn_diag_cmp.clicked.connect(self.action_compare_cases)
+        diag_toolbar.addWidget(btn_diag_cmp)
+
         diag_toolbar.addStretch()
         diag_layout.addLayout(diag_toolbar)
 
@@ -392,6 +397,10 @@ class MainWindow(QMainWindow):
         act_env = QAction("Solver &Environment & Docker Preflight...", self)
         act_env.triggered.connect(self.action_solver_env_preflight)
         solver_menu.addAction(act_env)
+
+        act_cmp = QAction("&Compare Active Case vs. Baseline Variant (A/B)...", self)
+        act_cmp.triggered.connect(self.action_compare_cases)
+        solver_menu.addAction(act_cmp)
 
         # --- Benchmarks Menu ---
         bench_menu = menu_bar.addMenu("&Benchmarks")
@@ -767,6 +776,25 @@ class MainWindow(QMainWindow):
         self.status_bar.showMessage(
             f"Roache GCI Study: p = {rep.observed_order_p:.2f}, GCI_fine = {rep.gci_med_fine_pct:.3f}%, Asymptotic Ratio = {rep.asymptotic_ratio:.3f}"
         )
+
+    def action_compare_cases(self):
+        """Run a side-by-side Baseline (A) vs. Variant (B) comparison in the docked panel."""
+        rep = CaseComparatorEngine.compare_with_baseline(self.case_model)
+        rows = "".join(
+            f"• <b>{r.metric_name}:</b> Baseline (A) = <b>{r.baseline_val:.3f} {r.unit}</b> &nbsp;|&nbsp; "
+            f"Variant (B) = <b>{r.variant_val:.3f} {r.unit}</b> &nbsp;&rarr;&nbsp; "
+            f"&Delta; = <span style='color:#00E5FF;'><b>{r.delta_val:+.3f} {r.unit} ({r.delta_pct:+.1f}%)</b></span><br>"
+            for r in rep.rows
+        )
+        html = (
+            f"<b>ParaView+ Side-by-Side Case & Design Variant Comparator (A vs. B)</b><br>"
+            f"• <b>Baseline (A):</b> {rep.baseline_name}<br>"
+            f"• <b>Variant (B):</b> {rep.variant_name}<br>"
+            f"• <b>Verdict:</b> <span style='color:#00E676;'><b>{rep.summary_verdict}</b></span><br><br>"
+            f"<b>Quantitative Delta Table:</b><br>{rows}"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(f"Case Comparison: {rep.summary_verdict}")
 
     def action_generate_case(self):
         """Export case directory structure and populate the live Dictionaries IDE."""

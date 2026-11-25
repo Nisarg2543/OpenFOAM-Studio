@@ -73,6 +73,7 @@ class Viewport3D(QWidget):
             "ParaView+ 3D Helicity & Swirl Ribbons (U . curl U)",
             "ParaView+ 3D Wall Shear Stress (tau_w) Surface",
             "ParaView+ Eddy Viscosity Ratio (nut / nu) Slice",
+            "ParaView+ Composite Multi-Filter (Slice + Streamlines + Q-Cores)",
         ])
         self.mode_combo.currentIndexChanged.connect(self._on_display_mode_changed)
         toolbar_top.addWidget(self.mode_combo)
@@ -174,6 +175,22 @@ class Viewport3D(QWidget):
         self.pick_patch_combo.setToolTip("Select and highlight any 3D boundary patch to edit its boundary conditions")
         self.pick_patch_combo.currentIndexChanged.connect(self._on_pick_patch_combo_changed)
         anim_bar.addWidget(self.pick_patch_combo)
+
+        anim_bar.addWidget(QLabel("  Overlays:"))
+        self.chk_overlay_streamlines = QCheckBox("+Streamlines")
+        self.chk_overlay_streamlines.setToolTip("Overlay 3D velocity streamlines on top of active filter")
+        self.chk_overlay_streamlines.toggled.connect(self._refresh_active_filter)
+        anim_bar.addWidget(self.chk_overlay_streamlines)
+
+        self.chk_overlay_vectors = QCheckBox("+Vectors")
+        self.chk_overlay_vectors.setToolTip("Overlay 3D velocity vector arrows on top of active filter")
+        self.chk_overlay_vectors.toggled.connect(self._refresh_active_filter)
+        anim_bar.addWidget(self.chk_overlay_vectors)
+
+        self.chk_overlay_vortices = QCheckBox("+Q-Cores")
+        self.chk_overlay_vortices.setToolTip("Overlay 3D Q-Criterion vortex core iso-surfaces on top of active filter")
+        self.chk_overlay_vortices.toggled.connect(self._refresh_active_filter)
+        anim_bar.addWidget(self.chk_overlay_vortices)
 
         main_layout.addLayout(anim_bar)
 
@@ -464,6 +481,19 @@ class Viewport3D(QWidget):
 
         elif index == 21:  # ParaView+ Eddy Viscosity Ratio (nut / nu) Slice
             self._display_synthetic_cfd_results(field="nut_ratio")
+
+        elif index == 22:  # ParaView+ Composite Multi-Filter (Slice + Streamlines + Q-Cores)
+            self._display_synthetic_cfd_results(field="p")
+            self._display_streamlines()
+            self._display_paraview_q_criterion()
+
+        if index >= 2 and index != 22:
+            if hasattr(self, "chk_overlay_streamlines") and self.chk_overlay_streamlines.isChecked() and index != 4:
+                self._display_streamlines()
+            if hasattr(self, "chk_overlay_vectors") and self.chk_overlay_vectors.isChecked() and index != 12:
+                self._display_paraview_vector_glyphs()
+            if hasattr(self, "chk_overlay_vortices") and self.chk_overlay_vortices.isChecked() and index != 14:
+                self._display_paraview_q_criterion()
 
         if not preserve_camera:
             self.plotter.reset_camera()

@@ -1,7 +1,9 @@
 """Smoke tests for OpenFOAM Studio GUI widgets."""
 
 import os
+import tempfile
 import unittest
+from pathlib import Path
 
 # Ensure off-screen rendering for automated test environment
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
@@ -182,6 +184,26 @@ class TestGUIWidgets(unittest.TestCase):
         self.assertEqual(len(win.case_model.geometry.custom_bodies), 1)
         win.property_panel._clear_csg_bodies()
         self.assertEqual(len(win.case_model.geometry.custom_bodies), 0)
+
+        # Test Phase 8: Composable Multi-Filter Overlays, 3D Plot Over Line CSV Export & Case Comparator
+        win.viewport.mode_combo.setCurrentIndex(22)  # Composite Multi-Filter
+        win.viewport.mode_combo.setCurrentIndex(2)
+        win.viewport.chk_overlay_streamlines.setChecked(True)
+        win.viewport.chk_overlay_vectors.setChecked(True)
+        win.viewport.chk_overlay_vortices.setChecked(True)
+        win.viewport.chk_overlay_streamlines.setChecked(False)
+        win.viewport.chk_overlay_vectors.setChecked(False)
+        win.viewport.chk_overlay_vortices.setChecked(False)
+
+        win.probe_plot.probe_type_combo.setCurrentIndex(4)  # 3D Plot Over Line
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            csv_file = win.probe_plot.export_current_csv(Path(tmp_dir) / "gui_probe.csv")
+            self.assertTrue(csv_file.exists())
+
+        win.action_compare_cases()
+        self.assertIn("ParaView+ Side-by-Side Case & Design Variant Comparator", win.diagnostics_view.toPlainText())
+        win.viewport.plotter.close()
+        win.close()
 
 
 if __name__ == "__main__":

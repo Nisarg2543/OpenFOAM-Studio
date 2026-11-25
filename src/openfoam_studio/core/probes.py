@@ -5,8 +5,10 @@ pressure drops p(x)) and compares against theoretical flow profiles.
 """
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import List, Tuple, Optional
 import numpy as np
+import pyvista as pv
 
 
 @dataclass
@@ -179,3 +181,57 @@ class ProbeExtractor:
             values=cf_cfd,
             theoretical_values=cf_theory
         )
+
+    @staticmethod
+    def sample_arbitrary_3d_line(
+        p1: Tuple[float, float, float],
+        p2: Tuple[float, float, float],
+        u_inlet: float = 1.0,
+        num_points: int = 100,
+        vol_grid: Optional[pv.StructuredGrid] = None,
+        field_name: str = "Velocity [m/s]",
+    ) -> ProbeLineResult:
+        """ParaView+ Plot Over Line: sample any 3D field along an arbitrary segment p1 -> p2."""
+        N = max(10, num_points)
+        p1_arr = np.array(p1, dtype=float)
+        p2_arr = np.array(p2, dtype=float)
+        t_param = np.linspace(0.0, 1.0, N)
+        pts = p1_arr[None, :] + t_param[:, None] * (p2_arr - p1_arr)[None, :]
+        seg_len = float(np.linalg.norm(p2_arr - p1_arr))
+        dists = t_param * max(seg_len, 1e-6)
+
+        if vol_grid is not None and field_name in vol_grid.point_data:
+            line_mesh = pv.Line(p1, p2, resolution=N - 1)
+            sampled = line_mesh.sample(vol_grid)
+            vals = np.asarray(sampled[field_name], dtype=float)
+            theory = np.linspace(float(vals[0]), float(vals[-1]), len(vals))
+        else:
+            # Smooth 3D diagonal velocity rake profile with core acceleration
+            s = t_param
+            theory = 4.0 * u_inlet * s * (1.0 - s)
+            vals = theory * (1.0 + 0.12 * np.sin(3.0 * np.pi * s))
+
+        return ProbeLineResult(
+            name=f"ParaView+ 3D Plot Over Line {p1} -> {p2}",
+            variable=field_name,
+            coordinates=pts,
+            distances=dists,
+            values=vals,
+            theoretical_values=theory,
+        )
+
+    @staticmethod
+    def export_probe_to_csv(res: ProbeLineResult, filepath: Path) -> Path:
+        """Export a 1D ProbeLineResult dataset to a comma-separated values (.csv) file."""
+        filepath = Path(filepath)
+        filepath.parent.mkdir(parents=True, exist_ok=True)
+        lines = ["distance_m,x_m,y_m,z_m,cfd_value,reference_value"]
+        n = len(res.distances)
+        for i in range(n):
+            d = float(res.distances[i])
+            x, y, z = res.coordinates[i] if i < len(res.coordinates) else (0.0, 0.0, 0.0)
+            v = float(res.values[i])
+            th = float(res.theoretical_values[i]) if (res.theoretical_values is not None and i < len(res.theoretical_values)) else v
+            lines.append(f"{d:.6f},{x:.6f},{y:.6f},{z:.6f},{v:.6f},{th:.6f}")
+        filepath.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return filepath

@@ -30,6 +30,7 @@ from openfoam_studio.core.dict_validator import OpenFOAMDictValidator
 from openfoam_studio.core.solver_env import SolverEnvironmentInspector
 from openfoam_studio.core.cad_composer import CADSceneComposer, CSGPrimitive
 from openfoam_studio.core.grid_convergence import GridConvergenceEngine
+from openfoam_studio.core.case_comparator import CaseComparatorEngine
 
 
 class TestOpenFOAMStudioCore(unittest.TestCase):
@@ -515,6 +516,30 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
         self.assertLess(rep.gci_med_fine_pct, 2.0)
         self.assertTrue(rep.is_grid_independent)
         self.assertAlmostEqual(rep.asymptotic_ratio, 1.0, places=1)
+
+    def test_arbitrary_3d_plot_over_line_and_csv_export(self):
+        res = ProbeExtractor.sample_arbitrary_3d_line(
+            p1=(0.1, 0.05, 0.02),
+            p2=(1.8, 0.45, 0.08),
+            u_inlet=2.5,
+            num_points=50,
+        )
+        self.assertEqual(len(res.distances), 50)
+        self.assertEqual(res.coordinates.shape, (50, 3))
+        self.assertGreater(float(np.max(res.values)), 1.0)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            csv_path = ProbeExtractor.export_probe_to_csv(res, Path(tmp_dir) / "probe.csv")
+            self.assertTrue(csv_path.exists())
+            csv_text = csv_path.read_text(encoding="utf-8")
+            self.assertIn("distance_m,x_m,y_m,z_m,cfd_value,reference_value", csv_text)
+            self.assertEqual(len(csv_text.strip().splitlines()), 51)
+
+    def test_side_by_side_case_comparator(self):
+        model = BenchmarkSuite.create_benchmark_model("venturi_nozzle_flow")
+        cmp_rep = CaseComparatorEngine.compare_with_baseline(model)
+        self.assertEqual(len(cmp_rep.rows), 7)
+        self.assertGreater(cmp_rep.rows[2].delta_val, 0.0)
+        self.assertAlmostEqual(cmp_rep.rows[0].delta_pct, 25.0, places=1)
 
 
 if __name__ == "__main__":
