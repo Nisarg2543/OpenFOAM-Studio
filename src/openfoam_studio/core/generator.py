@@ -1280,6 +1280,89 @@ actions
 // ************************************************************************* //
 """
 
+POINT_DISPLACEMENT_TEMPLATE = HEADER_TEMPLATE + """
+dimensions      [0 1 0 0 0 0 0];
+
+internalField   uniform (0 0 0);
+
+boundaryField
+{
+{% for name, bc in boundaries.items() %}
+    {{ name }}
+    {
+    {% if name == "obstacle" %}
+        type            calculated;
+        value           uniform ({{ tip_deflection }} 0 0);
+    {% elif bc.btype == "empty" %}
+        type            empty;
+    {% elif bc.btype == "symmetry" %}
+        type            symmetry;
+    {% else %}
+        type            fixedValue;
+        value           uniform (0 0 0);
+    {% endif %}
+    }
+{% endfor %}
+}
+
+// ************************************************************************* //
+"""
+
+SCALAR_S_TEMPLATE = HEADER_TEMPLATE + """
+dimensions      [0 0 0 0 0 0 0];
+
+internalField   uniform 0;
+
+boundaryField
+{
+{% for name, bc in boundaries.items() %}
+    {{ name }}
+    {
+    {% if name == "obstacle" %}
+        type            fixedValue;
+        value           uniform {{ s_source }};
+    {% elif bc.btype == "velocityInlet" %}
+        type            fixedValue;
+        value           uniform 0;
+    {% elif bc.btype == "empty" %}
+        type            empty;
+    {% elif bc.btype == "symmetry" %}
+        type            symmetry;
+    {% else %}
+        type            zeroGradient;
+    {% endif %}
+    }
+{% endfor %}
+}
+
+// ************************************************************************* //
+"""
+
+ZONE_ID_TEMPLATE = HEADER_TEMPLATE + """
+dimensions      [0 0 0 0 0 0 0];
+
+internalField   uniform 0;
+
+boundaryField
+{
+{% for name, bc in boundaries.items() %}
+    {{ name }}
+    {
+    {% if name == "obstacle" %}
+        type            fixedValue;
+        value           uniform 1;
+    {% elif bc.btype == "empty" %}
+        type            empty;
+    {% else %}
+        type            zeroGradient;
+    {% endif %}
+    }
+{% endfor %}
+}
+
+// ************************************************************************* //
+"""
+
 
 class CaseGenerator:
     """Generates an entire OpenFOAM case directory."""
@@ -1297,6 +1380,9 @@ class CaseGenerator:
                 "0/omega": OMEGA_TEMPLATE,
                 "0/epsilon": EPSILON_TEMPLATE,
                 "0/nut": NUT_TEMPLATE,
+                "0/pointDisplacement": POINT_DISPLACEMENT_TEMPLATE,
+                "0/s": SCALAR_S_TEMPLATE,
+                "0/zoneID": ZONE_ID_TEMPLATE,
                 "constant/g": G_TEMPLATE,
                 "constant/transportProperties": TRANSPORT_PROPERTIES_TEMPLATE,
                 "constant/thermophysicalProperties": THERMOPHYSICAL_PROPERTIES_TEMPLATE,
@@ -1676,6 +1762,29 @@ class CaseGenerator:
                     "zone_name": z_name,
                     "box_min": b_min,
                     "box_max": b_max,
+                }
+            ))
+
+        if self.model.fsi.enabled or self.model.geometry.domain_type == "fsi_cantilever_channel":
+            files_to_render.append((
+                "0/pointDisplacement", "pointVectorField", "0", "pointDisplacement", {
+                    "boundaries": bc_view,
+                    "tip_deflection": 0.015,
+                }
+            ))
+
+        if self.model.species_transport.enabled or self.model.geometry.domain_type == "species_plume_channel":
+            files_to_render.append((
+                "0/s", "volScalarField", "0", "s", {
+                    "boundaries": bc_view,
+                    "s_source": self.model.species_transport.source_concentration,
+                }
+            ))
+
+        if self.model.overset_mesh.enabled or self.model.geometry.domain_type == "overset_settling_column":
+            files_to_render.append((
+                "0/zoneID", "volScalarField", "0", "zoneID", {
+                    "boundaries": bc_view,
                 }
             ))
 

@@ -842,6 +842,42 @@ class Viewport3D(QWidget):
             t_field[in_plate] = 421.8 - 1.8 * (yy[in_plate] / max(0.14 * H, 1e-4))
             p_field = 0.5 * rho * (u_in**2) * (1.0 - xn)
 
+        elif dom_type == "fsi_cantilever_channel":
+            # Benchmark 28: Fluid-Structure Interaction elastic cantilever flap wake & deflection
+            in_flap = (xx >= 0.35 * L) & (xx <= 0.375 * L) & (yy <= 0.50 * H)
+            over_flap = (xx >= 0.35 * L) & (yy > 0.50 * H)
+            wake_flap = (xx > 0.375 * L) & (yy <= 0.52 * H)
+            u_x = u_in * 4.0 * yn * (1.0 - yn)
+            u_x[over_flap] *= 1.55
+            u_x[wake_flap] = -0.25 * u_in * np.exp(-(xx[wake_flap] - 0.375 * L) / (0.35 * L))
+            u_y[wake_flap] = 0.18 * u_in * np.sin(4.0 * np.pi * (xx[wake_flap] / L - self.time_phase))
+            u_x[in_flap] = 0.0
+            p_field = np.where(xx < 0.35 * L, 0.5 * rho * (u_in**2), -0.3 * rho * (u_in**2) * np.exp(-(xx - 0.35 * L) / (0.3 * L)))
+
+        elif dom_type == "species_plume_channel":
+            # Benchmark 29: Gaussian passive scalar pollutant dispersion plume from stack
+            x_s, y_s = 0.22 * L, 0.36 * H
+            dx_s = np.maximum(xx - x_s, 1e-3)
+            sigma_p = 0.04 * H + 0.14 * H * np.sqrt(dx_s / L)
+            plume_c = np.where(xx >= x_s, np.exp(-((yy - y_s) ** 2) / (2.0 * sigma_p ** 2)), 0.0)
+            alpha_field = np.clip(plume_c, 0.0, 1.0)
+            u_x = u_in * (yn ** 0.22)
+            p_field = 0.5 * rho * (u_in**2) * (1.0 - xn)
+
+        elif dom_type == "overset_settling_column":
+            # Benchmark 30: Overset Chimera mesh hydrodynamic wake around settling cylinder
+            y_pos = (0.72 - 0.40 * self.time_phase) * H
+            dx_c = xx - 0.5 * L
+            dy_c = yy - y_pos
+            dist_sq = dx_c**2 + dy_c**2
+            r_b = max(r, 0.04)
+            in_body = dist_sq <= (r_b ** 2)
+            u_y = -0.85 * np.exp(-dist_sq / (6.0 * r_b ** 2))
+            u_x = 0.35 * (dx_c / (r_b + 1e-4)) * (dy_c / (r_b + 1e-4)) * np.exp(-dist_sq / (3.0 * r_b ** 2))
+            u_x[in_body] = 0.0
+            u_y[in_body] = -1.10
+            p_field = rho * 9.81 * (H - yy)
+
         else:
             # Benchmark 3: Flow around circular cylinder (animated von Karman wake with self.time_phase)
             dx = xx - ox

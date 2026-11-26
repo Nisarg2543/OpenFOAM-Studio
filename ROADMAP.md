@@ -37,9 +37,9 @@
 
 ---
 
-## Part II: 27-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite (Build → Verify → Run → Commit)
+## Part II: 30-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite (Build → Verify → Run → Commit)
 
-To systematically verify what OpenFOAM Studio can solve across every major engineering discipline, development follows a 27-stage benchmark progression with interactive parametric geometry modeling and built-in ParaView-class 3D post-processing:
+To systematically verify what OpenFOAM Studio can solve across every major engineering discipline, development follows a 30-stage benchmark progression with interactive parametric geometry modeling and built-in ParaView-class 3D post-processing:
 
 | Tier | # | Benchmark Problem | Solver & Physics | Target Capabilities & Verification Metrics | Status |
 | :--- | :-: | :--- | :--- | :--- | :-: |
@@ -70,3 +70,6 @@ To systematically verify what OpenFOAM Studio can solve across every major engin
 | **Tier 9: Propulsion, Energy & Multi-Region CHT** | **25** | **Supersonic De Laval Rocket Nozzle** | `rhoSimpleFoam` (Compressible) | Converging-diverging rocket nozzle ($A_e/A^* = 2.0$), choked throat ($M^* = 1.0$), exact isentropic supersonic exit Mach ($M_e = 2.197$), and pressure ratio $p_e/p_0$ verification. | [x] |
 | **Tier 9: Propulsion, Energy & Multi-Region CHT** | **26** | **Wind Turbine Actuator Disk Wake** | `simpleFoam` (`actuationDiskSource`) | `constant/fvOptions` (`actuationDiskSource`), Betz limit power coefficient ($C_P = 16/27 \approx 0.5926$), thrust coefficient ($C_T = 8/9$), and wake velocity deficit verification. | [x] |
 | **Tier 9: Propulsion, Energy & Multi-Region CHT** | **27** | **Multi-Region CHT Aluminum Cold Plate** | `buoyantSimpleFoam` (`regionProperties`) | `constant/regionProperties` (`airChannel` + `aluminumPlate`), solid Biot number ($Bi \ll 0.1$), and fluid-solid interface temperature continuity verification. | [x] |
+| **Tier 10: FSI, Species Plume & Overset Mesh** | **28** | **Fluid-Structure Interaction Cantilever Flap** | `pimpleFoam` (`0/pointDisplacement`) | `0/pointDisplacement`, aeroelastic Cauchy number $Ca$, and Euler-Bernoulli cantilever tip deflection $\delta_{\text{tip}}$ verification. | [x] |
+| **Tier 10: FSI, Species Plume & Overset Mesh** | **29** | **Passive Scalar Pollutant Dispersion Plume** | `simpleFoam` (`0/s` scalar transport) | `0/s` passive scalar field, Schmidt number $Sc$, Péclet number $Pe \gg 1$, and Gaussian plume spread $\sigma_y(x)$ verification. | [x] |
+| **Tier 10: FSI, Species Plume & Overset Mesh** | **30** | **Overset Chimera Mesh Settling Cylinder** | `pimpleFoam` (`0/zoneID` overset) | `0/zoneID` overset background/foreground zones, Archimedes number $Ar$, and terminal settling velocity $U_t$ verification. | [x] |

@@ -259,6 +259,9 @@ class PropertyPanel(QWidget):
             ("delaval_rocket_nozzle", "Rocket Propulsion: Supersonic De Laval Nozzle (M=2.2)"),
             ("wind_turbine_actuator", "Renewable Energy: Wind Turbine Actuator Disk (Betz Limit)"),
             ("cht_cold_plate", "Multi-Region CHT: Fluid-Solid Aluminum Cold Plate"),
+            ("fsi_cantilever_channel", "Fluid-Structure Interaction (FSI): Elastic Cantilever Flap"),
+            ("species_plume_channel", "Environmental CFD: Passive Scalar Dispersion Plume (0/s)"),
+            ("overset_settling_column", "Overset / Chimera Mesh: Hydrodynamic Settling Cylinder"),
         ]
 
         dtype_combo = QComboBox()

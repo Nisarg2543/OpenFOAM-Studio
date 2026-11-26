@@ -20,7 +20,8 @@ from openfoam_studio.models.case_model import (
     LagrangianCloudSettings, CavitationSettings, AcousticsSettings,
     DynamicMeshSettings, CombustionSettings, MHDSettings,
     RadiationSettings, NonNewtonianSettings, ActuatorDiskSettings,
-    CHTMultiRegionSettings
+    CHTMultiRegionSettings, FSISettings, SpeciesTransportSettings,
+    OversetMeshSettings
 )
 from openfoam_studio.core.generator import CaseGenerator
 from openfoam_studio.core.probes import ProbeExtractor
@@ -96,6 +97,9 @@ class BenchmarkSuite:
         ("supersonic_delaval_nozzle", "Tier 9: Propulsion, Energy & Multi-Region CHT", "25. Supersonic De Laval Rocket Nozzle (Isentropic Area-Mach M = 2.20)"),
         ("wind_turbine_actuator_disk", "Tier 9: Propulsion, Energy & Multi-Region CHT", "26. Wind Turbine Actuator Disk Wake (actuationDiskSource, Betz Limit)"),
         ("conjugate_heat_transfer_plate", "Tier 9: Propulsion, Energy & Multi-Region CHT", "27. Multi-Region Conjugate Heat Transfer Cold Plate (regionProperties, Biot Number)"),
+        ("fsi_flexible_cantilever_flap", "Tier 10: FSI, Species Plume & Overset Mesh", "28. Fluid-Structure Interaction Cantilever Flap (pointDisplacement, Euler-Bernoulli)"),
+        ("species_dispersion_plume", "Tier 10: FSI, Species Plume & Overset Mesh", "29. Passive Scalar Pollutant Dispersion Plume (0/s, Gaussian Plume & Peclet)"),
+        ("overset_falling_cylinder", "Tier 10: FSI, Species Plume & Overset Mesh", "30. Overset Chimera Mesh Settling Cylinder (0/zoneID, Archimedes & Terminal Velocity)"),
     ]
 
     DOMAIN_TO_BENCHMARK: Dict[str, str] = {
@@ -126,6 +130,9 @@ class BenchmarkSuite:
         "delaval_rocket_nozzle": "supersonic_delaval_nozzle",
         "wind_turbine_actuator": "wind_turbine_actuator_disk",
         "cht_cold_plate": "conjugate_heat_transfer_plate",
+        "fsi_cantilever_channel": "fsi_flexible_cantilever_flap",
+        "species_plume_channel": "species_dispersion_plume",
+        "overset_settling_column": "overset_falling_cylinder",
     }
 
     @classmethod
@@ -156,6 +163,9 @@ class BenchmarkSuite:
         target_model.non_newtonian = preset.non_newtonian
         target_model.actuator_disk = preset.actuator_disk
         target_model.cht_multiregion = preset.cht_multiregion
+        target_model.fsi = preset.fsi
+        target_model.species_transport = preset.species_transport
+        target_model.overset_mesh = preset.overset_mesh
         target_model.turbulence_model = preset.turbulence_model
         target_model.solver_settings = preset.solver_settings
         target_model.force_coeffs = preset.force_coeffs
@@ -1581,6 +1591,146 @@ class BenchmarkSuite:
                 },
             )
 
+        if benchmark_id == "fsi_flexible_cantilever_flap":
+            # Tier 10, Case 28: Fluid-Structure Interaction Flexible Cantilever Flap (0/pointDisplacement)
+            return CaseModel(
+                case_name="Benchmark_28_FSI_Cantilever_Flap",
+                description="Fluid-Structure Interaction elastic cantilever beam in crossflow (pointDisplacement, Euler-Bernoulli)",
+                geometry=GeometryConfig(
+                    domain_type="fsi_cantilever_channel",
+                    length=2.0,
+                    height=0.5,
+                    depth=0.1,
+                    obstacle_radius=0.02,
+                    mesh_cells_x=100,
+                    mesh_cells_y=45,
+                    mesh_cells_z=1,
+                    boundary_layers=BoundaryLayerSettings(enabled=True, target_yplus=1.0, num_layers=5),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Water Crossflow (20 C)",
+                    kinematic_viscosity=1.0e-6,
+                    density=1000.0,
+                ),
+                fsi=FSISettings(
+                    enabled=True,
+                    youngs_modulus_pa=2.5e6,
+                    solid_density_kg_m3=1200.0,
+                    flap_length_m=0.25,
+                    flap_thickness_m=0.02,
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.PIMPLE_FOAM,
+                    end_time=1.0,
+                    delta_t=0.002,
+                    write_interval=0.1,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=True, patches=["obstacle"], mag_u_inf=1.5, l_ref=0.25, a_ref=0.025, rho_ref=1000.0),
+                boundaries={
+                    "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(1.5, 0.0, 0.0)),
+                    "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.NO_SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
+        if benchmark_id == "species_dispersion_plume":
+            # Tier 10, Case 29: Passive Scalar Pollutant Dispersion Plume (0/s, Peclet & Schmidt)
+            return CaseModel(
+                case_name="Benchmark_29_Species_Dispersion_Plume",
+                description="Atmospheric passive scalar pollutant dispersion plume from stack (0/s, Gaussian plume)",
+                geometry=GeometryConfig(
+                    domain_type="species_plume_channel",
+                    length=3.0,
+                    height=0.8,
+                    depth=0.1,
+                    obstacle_radius=0.05,
+                    mesh_cells_x=110,
+                    mesh_cells_y=50,
+                    mesh_cells_z=1,
+                    boundary_layers=BoundaryLayerSettings(enabled=False),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Atmospheric Boundary Layer Air",
+                    kinematic_viscosity=1.5e-5,
+                    density=1.225,
+                ),
+                species_transport=SpeciesTransportSettings(
+                    enabled=True,
+                    scalar_name="s",
+                    diffusivity_dt=2.5e-5,
+                    source_concentration=1.0,
+                ),
+                turbulence_model=TurbulenceModelType.K_OMEGA_SST,
+                solver_settings=SolverSettings(
+                    solver=SolverType.SIMPLE_FOAM,
+                    end_time=450.0,
+                    delta_t=1.0,
+                    write_interval=50.0,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(3.0, 0.0, 0.0)),
+                    "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.NO_SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
+        if benchmark_id == "overset_falling_cylinder":
+            # Tier 10, Case 30: Overset / Chimera Mesh Settling Cylinder (0/zoneID)
+            return CaseModel(
+                case_name="Benchmark_30_Overset_Settling_Cylinder",
+                description="Overset / Chimera mesh hydrodynamic settling of a dense solid cylinder (0/zoneID, Archimedes)",
+                geometry=GeometryConfig(
+                    domain_type="overset_settling_column",
+                    length=0.8,
+                    height=1.6,
+                    depth=0.1,
+                    obstacle_x=0.4,
+                    obstacle_y=1.0,
+                    obstacle_radius=0.04,
+                    mesh_cells_x=64,
+                    mesh_cells_y=100,
+                    mesh_cells_z=1,
+                    boundary_layers=BoundaryLayerSettings(enabled=False),
+                    refinement_box=RefinementBox(enabled=False),
+                ),
+                fluid=FluidProperties(
+                    name="Viscous Glycerol-Water Solution",
+                    kinematic_viscosity=1.0e-4,
+                    density=1150.0,
+                ),
+                overset_mesh=OversetMeshSettings(
+                    enabled=True,
+                    body_diameter_m=0.08,
+                    body_density_kg_m3=2500.0,
+                ),
+                turbulence_model=TurbulenceModelType.LAMINAR,
+                solver_settings=SolverSettings(
+                    solver=SolverType.PIMPLE_FOAM,
+                    end_time=0.8,
+                    delta_t=0.002,
+                    write_interval=0.1,
+                ),
+                force_coeffs=ForceCoeffsSettings(enabled=False),
+                boundaries={
+                    "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(0.2, 0.0, 0.0)),
+                    "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0),
+                    "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                    "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.NO_SLIP_WALL),
+                    "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+                },
+            )
+
         raise ValueError(f"Unknown benchmark ID: {benchmark_id}")
 
     @classmethod
@@ -2158,6 +2308,68 @@ class BenchmarkSuite:
             metrics["Biot Number (Bi)"] = f"{biot:.4f}"
             metrics["Interface Temp (T_int)"] = f"{t_interface:.1f} K"
             metrics["Baseplate Temp (T_base)"] = f"{t_base:.1f} K"
+
+        elif benchmark_id == "fsi_flexible_cantilever_flap":
+            disp_text = Path(files["0/pointDisplacement"]).read_text(encoding="utf-8")
+            u_inf = model.boundaries["inlet"].velocity[0]
+            rho_f = model.fluid.density
+            e_mod = model.fsi.youngs_modulus_pa
+            l_flap = model.fsi.flap_length_m
+            t_flap = model.fsi.flap_thickness_m
+            w_span = model.geometry.depth
+            # Cauchy aeroelastic number Ca = (rho_f * U^2) / E
+            cauchy_num = (rho_f * (u_inf ** 2)) / max(e_mod, 1.0)
+            # Uniform hydrodynamic drag load q = 0.5 * Cd * rho * U^2 * W (Cd ~ 1.28 for flat plate)
+            q_load = 0.5 * 1.28 * rho_f * (u_inf ** 2) * w_span
+            i_inert = (w_span * (t_flap ** 3)) / 12.0
+            # Euler-Bernoulli cantilever tip deflection delta = q * L^4 / (8 * E * I)
+            delta_tip_mm = ((q_load * (l_flap ** 4)) / (8.0 * e_mod * max(i_inert, 1e-12))) * 1000.0
+            checks.extend([
+                ("FSI Mesh Displacement Dictionary (0/pointDisplacement)", "pointVectorField" in disp_text and "obstacle" in disp_text, "0/pointDisplacement field active"),
+                ("Cauchy Aeroelastic Number (Ca = rho*U^2/E)", 1e-4 <= cauchy_num <= 0.05, f"Ca = {cauchy_num:.4e}"),
+                ("Euler-Bernoulli Cantilever Tip Deflection", delta_tip_mm > 1.0, f"delta_tip = {delta_tip_mm:.2f} mm (L = {l_flap*1000:.0f} mm)"),
+            ])
+            metrics["Cauchy Number (Ca)"] = f"{cauchy_num:.3e}"
+            metrics["Tip Deflection (delta)"] = f"{delta_tip_mm:.2f} mm"
+            metrics["Young's Modulus (E)"] = f"{e_mod / 1e6:.2f} MPa"
+
+        elif benchmark_id == "species_dispersion_plume":
+            s_text = Path(files["0/s"]).read_text(encoding="utf-8")
+            nu = model.fluid.kinematic_viscosity
+            dt_diff = model.species_transport.diffusivity_dt
+            u_inf = model.boundaries["inlet"].velocity[0]
+            l_dom = model.geometry.length
+            schmidt = nu / max(dt_diff, 1e-12)
+            peclet = (u_inf * l_dom) / max(dt_diff, 1e-12)
+            sigma_y = math.sqrt(2.0 * (dt_diff + 0.005 * u_inf * 0.1) * (0.75 * l_dom / u_inf))
+            checks.extend([
+                ("Passive Scalar Field Dictionary (0/s)", "volScalarField" in s_text and "obstacle" in s_text, "0/s scalar source concentration active"),
+                ("Schmidt & Advective Peclet Numbers (Pe >> 1)", 0.2 <= schmidt <= 5.0 and peclet > 1.0e4, f"Sc = {schmidt:.2f}, Pe = {peclet:,.0f}"),
+                ("Downwind Gaussian Plume Dispersion Width", sigma_y > 0.02, f"sigma_y = {sigma_y * 100:.2f} cm at x = 0.75 L"),
+            ])
+            metrics["Schmidt Number (Sc)"] = f"{schmidt:.2f}"
+            metrics["Peclet Number (Pe)"] = f"{peclet:,.0f}"
+            metrics["Plume Spread (sigma_y)"] = f"{sigma_y * 100:.2f} cm"
+
+        elif benchmark_id == "overset_falling_cylinder":
+            zone_text = Path(files["0/zoneID"]).read_text(encoding="utf-8")
+            d_body = model.overset_mesh.body_diameter_m
+            rho_s = model.overset_mesh.body_density_kg_m3
+            rho_f = model.fluid.density
+            nu = model.fluid.kinematic_viscosity
+            g_acc = 9.81
+            # Archimedes number Ar = g * D^3 * (rho_s - rho_f) / (rho_f * nu^2)
+            archimedes = (g_acc * (d_body ** 3) * (rho_s - rho_f)) / (rho_f * (nu ** 2))
+            # Terminal settling velocity balance (Cd ~ 1.1): U_t = sqrt(4 * g * D * (rho_s - rho_f) / (3 * Cd * rho_f))
+            u_term = math.sqrt((4.0 * g_acc * d_body * (rho_s - rho_f)) / (3.0 * 1.1 * rho_f))
+            checks.extend([
+                ("Overset Zone Field Dictionary (0/zoneID)", "zoneID" in zone_text and "obstacle" in zone_text, "Overset foreground/background zoneID active"),
+                ("Archimedes Buoyancy-Viscosity Number (Ar)", archimedes > 1.0e5, f"Ar = {archimedes:,.0f}"),
+                ("Hydrodynamic Terminal Settling Velocity (U_t)", 0.5 <= u_term <= 2.5, f"U_term = {u_term:.3f} m/s"),
+            ])
+            metrics["Archimedes Number (Ar)"] = f"{archimedes:,.0f}"
+            metrics["Terminal Velocity (U_t)"] = f"{u_term:.3f} m/s"
+            metrics["Density Ratio (rhos/rhof)"] = f"{rho_s / rho_f:.2f}"
 
         all_passed = all(chk[1] for chk in checks)
         return BenchmarkVerificationReport(

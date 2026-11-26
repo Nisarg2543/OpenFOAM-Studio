@@ -31,6 +31,7 @@ from openfoam_studio.core.solver_env import SolverEnvironmentInspector
 from openfoam_studio.core.cad_composer import CADSceneComposer, CSGPrimitive
 from openfoam_studio.core.grid_convergence import GridConvergenceEngine
 from openfoam_studio.core.case_comparator import CaseComparatorEngine
+from openfoam_studio.core.setup_wizards import GuidedSetupWizardEngine
 
 
 class TestOpenFOAMStudioCore(unittest.TestCase):
@@ -343,10 +344,10 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
             self.assertIn("wakeBox", snappy_text)
             self.assertIn("(1E15 3)", snappy_text)
 
-    def test_all_twenty_seven_canonical_cfd_benchmarks(self):
+    def test_all_thirty_canonical_cfd_benchmarks(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             reports = BenchmarkSuite.verify_all_benchmarks(Path(tmp_dir))
-            self.assertEqual(len(reports), 27)
+            self.assertEqual(len(reports), 30)
             for rep in reports:
                 self.assertTrue(
                     rep.passed,
@@ -540,6 +541,13 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
         self.assertEqual(len(cmp_rep.rows), 7)
         self.assertGreater(cmp_rep.rows[2].delta_val, 0.0)
         self.assertAlmostEqual(cmp_rep.rows[0].delta_pct, 25.0, places=1)
+
+    def test_guided_multiphysics_setup_wizards(self):
+        for w_key in GuidedSetupWizardEngine.WIZARD_CATALOG.keys():
+            model, summary = GuidedSetupWizardEngine.run_named_wizard(w_key)
+            self.assertGreater(summary.reynolds_number, 10.0)
+            self.assertGreater(summary.recommended_first_cell_mm, 0.0)
+            self.assertGreater(len(summary.applied_notes), 0)
 
 
 if __name__ == "__main__":

@@ -127,6 +127,9 @@ class TestGUIWidgets(unittest.TestCase):
             "supersonic_delaval_nozzle",
             "wind_turbine_actuator_disk",
             "conjugate_heat_transfer_plate",
+            "fsi_flexible_cantilever_flap",
+            "species_dispersion_plume",
+            "overset_falling_cylinder",
         ]:
             win.action_load_and_verify_benchmark(b_id)
             self.assertIn("VERIFIED (100% Passed)", win.diagnostics_view.toPlainText())
@@ -202,8 +205,13 @@ class TestGUIWidgets(unittest.TestCase):
 
         win.action_compare_cases()
         self.assertIn("ParaView+ Side-by-Side Case & Design Variant Comparator", win.diagnostics_view.toPlainText())
-        win.viewport.plotter.close()
-        win.close()
+
+        # Test Phase 9: Guided Multiphysics Setup Wizards
+        win.action_auto_tune_wizard()
+        self.assertIn("Applied Best-Practice Adjustments", win.diagnostics_view.toPlainText())
+        win.action_run_guided_wizard("external_wind_tunnel")
+        self.assertIn("External Aerodynamics Wind Tunnel Wizard", win.diagnostics_view.toPlainText())
+        self.app.processEvents()
 
 
 if __name__ == "__main__":

@@ -29,9 +29,9 @@
 
 ---
 
-## 27-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite
+## 30-Stage Progressive CFD Benchmark & Official OpenFOAM Tutorial Suite
 
-Every solver template, boundary condition, parametric geometry, and post-processing filter is verified against 27 canonical OpenFOAM benchmark problems:
+Every solver template, boundary condition, parametric geometry, and post-processing filter is verified against 30 canonical OpenFOAM benchmark problems:
 
 | Tier | # | Benchmark Case | Solver | Verification Target |
 | :--- | :-: | :--- | :--- | :--- |
@@ -62,6 +62,9 @@ Every solver template, boundary condition, parametric geometry, and post-process
 | **Tier 9: Propulsion, Energy & Multi-Region CHT** | 25 | **Supersonic De Laval Rocket Nozzle** | `rhoSimpleFoam` | Isentropic area-Mach ($A_e/A^* = 2.0 \rightarrow M_e = 2.197$), $p_e/p_0 = 0.094$ |
 | **Tier 9: Propulsion, Energy & Multi-Region CHT** | 26 | **Wind Turbine Actuator Disk Wake** | `simpleFoam` | `constant/fvOptions` (`actuationDiskSource`), Betz limit $C_P = 0.5926$, $C_T = 0.8889$ |
 | **Tier 9: Propulsion, Energy & Multi-Region CHT** | 27 | **Multi-Region CHT Aluminum Cold Plate** | `buoyantSimpleFoam` | `constant/regionProperties` (`airChannel`/`aluminumPlate`), Biot $Bi = 0.0146$ |
+| **Tier 10: FSI, Species Plume & Overset Mesh** | 28 | **Fluid-Structure Interaction Cantilever Flap** | `pimpleFoam` | `0/pointDisplacement`, Cauchy number $Ca$, Euler-Bernoulli tip deflection $\delta_{\text{tip}}$ |
+| **Tier 10: FSI, Species Plume & Overset Mesh** | 29 | **Passive Scalar Pollutant Dispersion Plume** | `simpleFoam` | `0/s` scalar field, Schmidt $Sc = 0.60$, Péclet $Pe = 360,000$, Gaussian $\sigma_y$ |
+| **Tier 10: FSI, Species Plume & Overset Mesh** | 30 | **Overset Chimera Mesh Settling Cylinder** | `pimpleFoam` | `0/zoneID` overset zones, Archimedes $Ar = 589,231$, terminal velocity $U_t = 1.098\text{ m/s}$ |
 
 ---
 

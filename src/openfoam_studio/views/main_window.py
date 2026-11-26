@@ -37,6 +37,7 @@ from openfoam_studio.core.parametric_sweep import ParametricSweepRunner
 from openfoam_studio.core.solver_env import SolverEnvironmentInspector
 from openfoam_studio.core.grid_convergence import GridConvergenceEngine
 from openfoam_studio.core.case_comparator import CaseComparatorEngine
+from openfoam_studio.core.setup_wizards import GuidedSetupWizardEngine
 
 
 class MainWindow(QMainWindow):
@@ -220,7 +221,7 @@ class MainWindow(QMainWindow):
         btn_diag_sweep.clicked.connect(self.action_run_parametric_sweep)
         diag_toolbar.addWidget(btn_diag_sweep)
 
-        btn_diag_bench = QPushButton("Verify All 27 CFD Benchmarks")
+        btn_diag_bench = QPushButton("Verify All 30 CFD Benchmarks")
         btn_diag_bench.clicked.connect(self.action_verify_all_benchmarks)
         diag_toolbar.addWidget(btn_diag_bench)
 
@@ -235,6 +236,10 @@ class MainWindow(QMainWindow):
         btn_diag_cmp = QPushButton("Case Comparator (A vs B)")
         btn_diag_cmp.clicked.connect(self.action_compare_cases)
         diag_toolbar.addWidget(btn_diag_cmp)
+
+        btn_diag_wiz = QPushButton("Auto-Tune Setup Wizard")
+        btn_diag_wiz.clicked.connect(self.action_auto_tune_wizard)
+        diag_toolbar.addWidget(btn_diag_wiz)
 
         diag_toolbar.addStretch()
         diag_layout.addLayout(diag_toolbar)
@@ -402,6 +407,16 @@ class MainWindow(QMainWindow):
         act_cmp.triggered.connect(self.action_compare_cases)
         solver_menu.addAction(act_cmp)
 
+        wiz_menu = solver_menu.addMenu("Guided Multiphysics Setup &Wizards")
+        act_autotune = QAction("Auto-Tune Active Study (y+, Turbulence & CFL)...", self)
+        act_autotune.triggered.connect(self.action_auto_tune_wizard)
+        wiz_menu.addAction(act_autotune)
+        wiz_menu.addSeparator()
+        for w_key, (w_title, _) in GuidedSetupWizardEngine.WIZARD_CATALOG.items():
+            act_w = QAction(w_title, self)
+            act_w.triggered.connect(lambda checked=False, wk=w_key: self.action_run_guided_wizard(wk))
+            wiz_menu.addAction(act_w)
+
         # --- Benchmarks Menu ---
         bench_menu = menu_bar.addMenu("&Benchmarks")
         for b_id, b_tier, b_title in BenchmarkSuite.BENCHMARK_LIST:
@@ -410,7 +425,7 @@ class MainWindow(QMainWindow):
             bench_menu.addAction(act_b)
 
         bench_menu.addSeparator()
-        act_verify_all = QAction("Verify &All 27 Canonical CFD Benchmarks...", self)
+        act_verify_all = QAction("Verify &All 30 Canonical CFD Benchmarks...", self)
         act_verify_all.triggered.connect(self.action_verify_all_benchmarks)
         bench_menu.addAction(act_verify_all)
 
@@ -795,6 +810,32 @@ class MainWindow(QMainWindow):
         )
         self._show_docked_diagnostics(html)
         self.status_bar.showMessage(f"Case Comparison: {rep.summary_verdict}")
+
+    def action_auto_tune_wizard(self):
+        """Auto-tune the active study's turbulence, y+ prism layers, and CFL deltaT."""
+        summary = GuidedSetupWizardEngine.auto_tune_model(self.case_model)
+        self._load_model_into_ui()
+        self._render_wizard_summary(summary)
+
+    def action_run_guided_wizard(self, wizard_key: str):
+        """Instantiate and auto-tune a turnkey multiphysics study via GuidedSetupWizardEngine."""
+        self.case_model, summary = GuidedSetupWizardEngine.run_named_wizard(wizard_key)
+        self._load_model_into_ui()
+        self._render_wizard_summary(summary)
+
+    def _render_wizard_summary(self, summary):
+        notes_html = "".join(f"• {n}<br>" for n in summary.applied_notes)
+        html = (
+            f"<b>{summary.wizard_name}</b><br>"
+            f"• <b>Configured Study:</b> {summary.case_name} ({summary.solver}, {summary.turbulence_model})<br>"
+            f"• <b>Reynolds Number (Re):</b> <span style='color:#00E5FF;'><b>{summary.reynolds_number:,.0f}</b></span><br>"
+            f"• <b>Target y+=1 First-Cell Height (&Delta;y):</b> <b>{summary.recommended_first_cell_mm:.4f} mm</b><br>"
+            f"• <b>Courant-Safe Step (&Delta;t<sub>CFL&le;0.5</sub>):</b> {summary.courant_safe_dt_s:.5f} s<br>"
+            f"• <b>Inlet Turbulence:</b> k = {summary.turbulent_k:.4e} m²/s², &omega; = {summary.turbulent_omega:.2f} s⁻¹<br><br>"
+            f"<b>Applied Best-Practice Adjustments:</b><br>{notes_html}"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(f"{summary.wizard_name}: Configured {summary.case_name} (Re = {summary.reynolds_number:,.0f})")
 
     def action_generate_case(self):
         """Export case directory structure and populate the live Dictionaries IDE."""

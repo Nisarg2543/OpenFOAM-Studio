@@ -400,6 +400,50 @@ class MeshBuilder:
                 "obstacle": solid_plate,
                 "frontAndBack": front_and_back,
             }
+        elif config.domain_type == "fsi_cantilever_channel":
+            flap = pv.Box(
+                bounds=(0.35 * L, 0.35 * L + 0.025 * L, 0.0, 0.50 * H, 0.0, W)
+            ).extract_surface(algorithm="dataset_surface").triangulate()
+            patch_meshes = {
+                "inlet": left_or_inlet,
+                "outlet": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "obstacle": flap,
+                "frontAndBack": front_and_back,
+            }
+        elif config.domain_type == "species_plume_channel":
+            stack = pv.Cylinder(
+                center=(0.22 * L, 0.18 * H, 0.5 * W),
+                direction=(0, 1, 0),
+                radius=0.035 * L,
+                height=0.36 * H,
+                resolution=24,
+            ).triangulate()
+            patch_meshes = {
+                "inlet": left_or_inlet,
+                "outlet": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "obstacle": stack,
+                "frontAndBack": front_and_back,
+            }
+        elif config.domain_type == "overset_settling_column":
+            body = pv.Cylinder(
+                center=(0.5 * L, 0.62 * H, 0.5 * W),
+                direction=(0, 0, 1),
+                radius=max(r, 0.04),
+                height=W,
+                resolution=32,
+            ).triangulate()
+            patch_meshes = {
+                "inlet": left_or_inlet,
+                "outlet": right_or_outlet,
+                "bottomWall": bottom,
+                "topWall": top,
+                "obstacle": body,
+                "frontAndBack": front_and_back,
+            }
         elif config.domain_type in ("poiseuille_channel", "mhd_hartmann_channel") or r <= 0.0:
             patch_meshes = {
                 "inlet": left_or_inlet,

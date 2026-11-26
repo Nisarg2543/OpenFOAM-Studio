@@ -314,6 +314,33 @@ class CHTMultiRegionSettings:
 
 
 @dataclass
+class FSISettings:
+    """Fluid-Structure Interaction elastic cantilever flap settings (0/pointDisplacement)."""
+    enabled: bool = False
+    youngs_modulus_pa: float = 2.5e6        # Elastomer flap E [Pa]
+    solid_density_kg_m3: float = 1200.0     # Solid density rho_s [kg/m^3]
+    flap_length_m: float = 0.25             # Cantilever height L [m]
+    flap_thickness_m: float = 0.02          # Flap thickness t [m]
+
+
+@dataclass
+class SpeciesTransportSettings:
+    """Passive scalar / pollutant dispersion transport settings (0/s, DT diffusivity)."""
+    enabled: bool = False
+    scalar_name: str = "s"
+    diffusivity_dt: float = 2.5e-5          # Mass / scalar diffusivity D_T [m^2/s]
+    source_concentration: float = 1.0       # Normalized stack concentration [-]
+
+
+@dataclass
+class OversetMeshSettings:
+    """Overset / Chimera dynamic mesh settings (0/zoneID, dynamicOversetFvMesh)."""
+    enabled: bool = False
+    body_diameter_m: float = 0.08           # Falling cylinder/sphere diameter [m]
+    body_density_kg_m3: float = 2500.0      # Solid glass/aluminum particle density [kg/m^3]
+
+
+@dataclass
 class CaseModel:
     """Master model representing the whole CFD study."""
     case_name: str = "Cavity_Or_Channel_Study"
@@ -334,6 +361,9 @@ class CaseModel:
     non_newtonian: NonNewtonianSettings = field(default_factory=NonNewtonianSettings)
     actuator_disk: ActuatorDiskSettings = field(default_factory=ActuatorDiskSettings)
     cht_multiregion: CHTMultiRegionSettings = field(default_factory=CHTMultiRegionSettings)
+    fsi: FSISettings = field(default_factory=FSISettings)
+    species_transport: SpeciesTransportSettings = field(default_factory=SpeciesTransportSettings)
+    overset_mesh: OversetMeshSettings = field(default_factory=OversetMeshSettings)
     turbulence_model: TurbulenceModelType = TurbulenceModelType.K_OMEGA_SST
     solver_settings: SolverSettings = field(default_factory=SolverSettings)
     force_coeffs: ForceCoeffsSettings = field(default_factory=ForceCoeffsSettings)
@@ -533,6 +563,16 @@ class CaseModel:
                 "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.ADIABATIC_WALL, temperature=295.0),
                 "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.ADIABATIC_WALL, temperature=295.0),
                 "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.ISOTHERMAL_WALL, temperature=365.0),
+                "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
+            }
+        elif dtype in ("fsi_cantilever_channel", "species_plume_channel", "overset_settling_column"):
+            u_in = 1.5 if dtype == "fsi_cantilever_channel" else (3.0 if dtype == "species_plume_channel" else 0.2)
+            self.boundaries = {
+                "inlet": BoundaryCondition(name="inlet", btype=BoundaryType.VELOCITY_INLET, velocity=(u_in, 0.0, 0.0)),
+                "outlet": BoundaryCondition(name="outlet", btype=BoundaryType.PRESSURE_OUTLET, pressure=0.0),
+                "topWall": BoundaryCondition(name="topWall", btype=BoundaryType.NO_SLIP_WALL),
+                "bottomWall": BoundaryCondition(name="bottomWall", btype=BoundaryType.NO_SLIP_WALL),
+                "obstacle": BoundaryCondition(name="obstacle", btype=BoundaryType.NO_SLIP_WALL),
                 "frontAndBack": BoundaryCondition(name="frontAndBack", btype=BoundaryType.EMPTY_2D),
             }
         else:
