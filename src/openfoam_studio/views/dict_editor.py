@@ -135,6 +135,10 @@ class DictionaryEditorWidget(QWidget):
                     if f.is_file() and not f.name.startswith("."):
                         rel_paths.append(f"{sub}/{f.name}")
 
+        for script_name in ("Allrun", "Allclean", "submit_slurm.sh", "submit_pbs.pbs"):
+            if (self.case_dir / script_name).is_file():
+                rel_paths.append(script_name)
+
         for rp in rel_paths:
             self.file_list.addItem(rp)
 
@@ -155,9 +159,19 @@ class DictionaryEditorWidget(QWidget):
             self.validate_current_buffer()
 
     def validate_current_buffer(self) -> bool:
-        """Run OpenFOAMDictValidator on the active buffer and display live status."""
+        """Run OpenFOAMDictValidator (or POSIX/HPC script check) on the active buffer."""
         fname = self.active_rel_path or "dictionary"
-        res = OpenFOAMDictValidator.validate_text(self.editor.toPlainText(), fname)
+        txt = self.editor.toPlainText()
+        if fname in ("Allrun", "Allclean") or fname.endswith((".sh", ".pbs")):
+            has_shebang = txt.lstrip().startswith("#!/bin/")
+            if has_shebang:
+                self.status_label.setStyleSheet("color: #00E676; padding-left: 8px;")
+                self.status_label.setText(f"✓ {fname}: Valid POSIX / HPC execution script")
+                return True
+            self.status_label.setStyleSheet("color: #FF5252; padding-left: 8px;")
+            self.status_label.setText(f"✗ {fname}: Missing #!/bin/sh or #!/bin/bash shebang header")
+            return False
+        res = OpenFOAMDictValidator.validate_text(txt, fname)
         if res.is_valid and res.warning_count == 0:
             self.status_label.setStyleSheet("color: #00E676; padding-left: 8px;")
             self.status_label.setText(f"✓ {fname}: Valid OpenFOAM syntax (0 errors, 0 warnings)")

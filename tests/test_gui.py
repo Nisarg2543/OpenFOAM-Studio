@@ -211,6 +211,35 @@ class TestGUIWidgets(unittest.TestCase):
         self.assertIn("Applied Best-Practice Adjustments", win.diagnostics_view.toPlainText())
         win.action_run_guided_wizard("external_wind_tunnel")
         self.assertIn("External Aerodynamics Wind Tunnel Wizard", win.diagnostics_view.toPlainText())
+
+        # Test Phase 10: 2D Pareto Optimizer, 28-Medium Material Library & HPC Scripts
+        win.action_run_pareto_optimizer(False)
+        self.assertIn("Non-Dominated Pareto Frontier", win.diagnostics_view.toPlainText())
+        win.action_run_pareto_optimizer(True)
+        self.assertIn("Applied Utopia Knee Design", win.diagnostics_view.toPlainText())
+
+        win.action_browse_material_library()
+        self.assertIn("28 Validated Media", win.diagnostics_view.toPlainText())
+        win.property_panel.mat_search_edit.setText("GaInSn")
+        self.assertEqual(win.property_panel.material_combo.count(), 1)
+        win.property_panel._apply_selected_material()
+        self.assertAlmostEqual(win.case_model.fluid.density, 6440.0)
+
+        win.action_export_hpc_scripts()
+        self.assertIn("submit_slurm.sh", win.diagnostics_view.toPlainText())
+        items = [win.dict_editor.file_list.item(i).text() for i in range(win.dict_editor.file_list.count())]
+        self.assertIn("Allrun", items)
+        self.assertIn("submit_slurm.sh", items)
+        allrun_row = items.index("Allrun")
+        win.dict_editor.file_list.setCurrentRow(allrun_row)
+        self.assertTrue(win.dict_editor.validate_current_buffer())
+
+        # Cleanly destroy top-level Qt/VTK widgets while QApplication and VTK are still active
+        for w in (tree, panel, plot, fplot, pplot, s_dlg, win):
+            w.close()
+            w.deleteLater()
+        del tree, panel, plot, fplot, pplot, s_dlg, win
+        self.app.sendPostedEvents()
         self.app.processEvents()
 
 

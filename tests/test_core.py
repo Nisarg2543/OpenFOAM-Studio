@@ -32,6 +32,9 @@ from openfoam_studio.core.cad_composer import CADSceneComposer, CSGPrimitive
 from openfoam_studio.core.grid_convergence import GridConvergenceEngine
 from openfoam_studio.core.case_comparator import CaseComparatorEngine
 from openfoam_studio.core.setup_wizards import GuidedSetupWizardEngine
+from openfoam_studio.core.materials import MaterialLibrary
+from openfoam_studio.core.pareto_optimizer import ParetoOptimizerEngine
+from openfoam_studio.core.hpc_generator import HPCScriptGenerator, HPCJobConfig
 
 
 class TestOpenFOAMStudioCore(unittest.TestCase):
@@ -457,8 +460,9 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
         self.assertGreaterEqual(env.cpu_cores, 1)
         self.assertTrue(len(env.active_backend) > 0)
 
-    def test_all_twenty_seven_cases_zero_dict_issues(self):
-        """Strict audit: every generated dictionary across all 27 cases has 0 errors, 0 warnings, and valid solver fields."""
+    def test_all_thirty_cases_zero_dict_issues(self):
+        """Strict audit: every generated dictionary across all 30 cases has 0 errors, 0 warnings, and valid solver fields."""
+        self.assertEqual(len(BenchmarkSuite.BENCHMARK_LIST), 30)
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_root = Path(tmp_dir)
             for b_id, _, _ in BenchmarkSuite.BENCHMARK_LIST:
@@ -483,6 +487,12 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
                     self.assertIn("PIMPLE", fvsol)
                 if model.turbulence_model.value == "kEpsilon":
                     self.assertIn("0/epsilon", files, msg=f"{b_id} kEpsilon missing 0/epsilon")
+                if b_id == "fsi_flexible_cantilever_flap":
+                    self.assertIn("0/pointDisplacement", files)
+                if b_id == "species_dispersion_plume":
+                    self.assertIn("0/s", files)
+                if b_id == "overset_falling_cylinder":
+                    self.assertIn("0/zoneID", files)
 
     def test_csg_multi_body_composer_and_toposet(self):
         model = BenchmarkSuite.create_benchmark_model("poiseuille_channel")
@@ -548,6 +558,73 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
             self.assertGreater(summary.reynolds_number, 10.0)
             self.assertGreater(summary.recommended_first_cell_mm, 0.0)
             self.assertGreater(len(summary.applied_notes), 0)
+
+    def test_material_library_search_and_apply(self):
+        all_mats = MaterialLibrary.list_all()
+        self.assertEqual(len(all_mats), 28)
+        self.assertEqual(len(MaterialLibrary.search("", category="Solid")), 6)
+        self.assertEqual(len(MaterialLibrary.search("gainsn")), 1)
+        self.assertGreaterEqual(len(MaterialLibrary.search("blood")), 2)
+
+        model = CaseModel()
+        MaterialLibrary.apply_to_model(model, "liquid_gainsn")
+        self.assertAlmostEqual(model.fluid.density, 6440.0)
+        self.assertAlmostEqual(model.mhd.electrical_conductivity_sigma, 3.46e6)
+
+        MaterialLibrary.apply_to_model(model, "hydrogen_h2")
+        self.assertAlmostEqual(model.thermophysical.mol_weight, 2.016)
+        self.assertAlmostEqual(model.thermophysical.cp, 14307.0)
+
+        MaterialLibrary.apply_to_model(model, "human_whole_blood")
+        self.assertTrue(model.non_newtonian.enabled)
+        prev_nu = model.fluid.kinematic_viscosity
+
+        # Applying a Solid updates CHT/FSI solid properties without zeroing fluid kinematic viscosity
+        MaterialLibrary.apply_to_model(model, "copper_c11000")
+        self.assertAlmostEqual(model.cht_multiregion.solid_thermal_k, 388.0)
+        self.assertAlmostEqual(model.fluid.kinematic_viscosity, prev_nu)
+
+    def test_pareto_multi_objective_optimizer(self):
+        for b_id in ("naca0012_airfoil", "heatsink_cooling", "venturi_nozzle_flow"):
+            model = BenchmarkSuite.create_benchmark_model(b_id)
+            rep = ParetoOptimizerEngine.run_multi_objective_study(model, apply_knee_to_model=True)
+            self.assertEqual(len(rep.grid_points), 25)
+            self.assertGreaterEqual(len(rep.pareto_front), 2)
+            self.assertIsNotNone(rep.knee_optimum)
+            self.assertTrue(rep.knee_optimum.is_pareto_optimal)
+            # Verify exact non-dominance of every point on the Pareto front
+            for pt in rep.pareto_front:
+                for other in rep.grid_points:
+                    if other.point_id == pt.point_id:
+                        continue
+                    strictly_dominates = (
+                        other.obj1_maximize >= pt.obj1_maximize
+                        and other.obj2_minimize <= pt.obj2_minimize
+                        and (other.obj1_maximize > pt.obj1_maximize or other.obj2_minimize < pt.obj2_minimize)
+                    )
+                    self.assertFalse(strictly_dominates, msg=f"{b_id}: point {other} dominated Pareto point {pt}")
+
+    def test_hpc_slurm_pbs_and_allrun_generator(self):
+        import os
+        vof_model = BenchmarkSuite.create_benchmark_model("dam_break_vof")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            scripts = HPCScriptGenerator.write_scripts(vof_model, Path(tmp_dir))
+            self.assertEqual(set(scripts.keys()), {"Allrun", "Allclean", "submit_slurm.sh", "submit_pbs.pbs"})
+            for fpath in scripts.values():
+                self.assertTrue(os.access(fpath, os.X_OK))
+            allrun_txt = Path(scripts["Allrun"]).read_text(encoding="utf-8")
+            self.assertIn("run_cmd setFields", allrun_txt)
+            self.assertIn("interFoam", allrun_txt)
+
+        porous_model = BenchmarkSuite.create_benchmark_model("porous_catalytic_converter")
+        porous_model.solver_settings.num_processors = 8
+        cfg = HPCJobConfig(partition="gpu-cfd", nodes=2, ntasks_per_node=8, walltime_hhmmss="04:00:00")
+        rendered = HPCScriptGenerator.render_scripts(porous_model, cfg)
+        self.assertIn("run_cmd topoSet", rendered["Allrun"])
+        self.assertIn("mpirun -np 8 simpleFoam -parallel", rendered["Allrun"])
+        self.assertIn("#SBATCH --partition=gpu-cfd", rendered["submit_slurm.sh"])
+        self.assertIn("srun -n 16 simpleFoam -parallel", rendered["submit_slurm.sh"])
+        self.assertIn("#PBS -l select=2:ncpus=8:mpiprocs=8", rendered["submit_pbs.pbs"])
 
 
 if __name__ == "__main__":

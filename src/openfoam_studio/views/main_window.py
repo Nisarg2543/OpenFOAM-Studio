@@ -38,6 +38,9 @@ from openfoam_studio.core.solver_env import SolverEnvironmentInspector
 from openfoam_studio.core.grid_convergence import GridConvergenceEngine
 from openfoam_studio.core.case_comparator import CaseComparatorEngine
 from openfoam_studio.core.setup_wizards import GuidedSetupWizardEngine
+from openfoam_studio.core.pareto_optimizer import ParetoOptimizerEngine
+from openfoam_studio.core.materials import MaterialLibrary
+from openfoam_studio.core.hpc_generator import HPCScriptGenerator
 
 
 class MainWindow(QMainWindow):
@@ -244,6 +247,26 @@ class MainWindow(QMainWindow):
         diag_toolbar.addStretch()
         diag_layout.addLayout(diag_toolbar)
 
+        diag_toolbar2 = QHBoxLayout()
+        btn_diag_pareto = QPushButton("2D Pareto Optimizer (25-Pt DoE)")
+        btn_diag_pareto.clicked.connect(lambda: self.action_run_pareto_optimizer(False))
+        diag_toolbar2.addWidget(btn_diag_pareto)
+
+        btn_diag_knee = QPushButton("Apply Pareto Knee Design")
+        btn_diag_knee.clicked.connect(lambda: self.action_run_pareto_optimizer(True))
+        diag_toolbar2.addWidget(btn_diag_knee)
+
+        btn_diag_mat = QPushButton("Material & Fluid Catalog (28 Media)")
+        btn_diag_mat.clicked.connect(self.action_browse_material_library)
+        diag_toolbar2.addWidget(btn_diag_mat)
+
+        btn_diag_hpc = QPushButton("Export HPC SLURM/PBS & Allrun")
+        btn_diag_hpc.clicked.connect(self.action_export_hpc_scripts)
+        diag_toolbar2.addWidget(btn_diag_hpc)
+
+        diag_toolbar2.addStretch()
+        diag_layout.addLayout(diag_toolbar2)
+
         self.diagnostics_view = QTextEdit()
         self.diagnostics_view.setReadOnly(True)
         self.diagnostics_view.setStyleSheet(
@@ -406,6 +429,18 @@ class MainWindow(QMainWindow):
         act_cmp = QAction("&Compare Active Case vs. Baseline Variant (A/B)...", self)
         act_cmp.triggered.connect(self.action_compare_cases)
         solver_menu.addAction(act_cmp)
+
+        act_pareto = QAction("Run 2D &Pareto Multi-Objective Optimizer (25-Pt DoE)...", self)
+        act_pareto.triggered.connect(lambda: self.action_run_pareto_optimizer(False))
+        solver_menu.addAction(act_pareto)
+
+        act_mat_lib = QAction("Browse Engineering &Material & Fluid Library (28 Media)...", self)
+        act_mat_lib.triggered.connect(self.action_browse_material_library)
+        solver_menu.addAction(act_mat_lib)
+
+        act_hpc = QAction("Export &HPC Batch Scripts (Allrun, SLURM, PBS)...", self)
+        act_hpc.triggered.connect(self.action_export_hpc_scripts)
+        solver_menu.addAction(act_hpc)
 
         wiz_menu = solver_menu.addMenu("Guided Multiphysics Setup &Wizards")
         act_autotune = QAction("Auto-Tune Active Study (y+, Turbulence & CFL)...", self)
@@ -838,15 +873,88 @@ class MainWindow(QMainWindow):
         self.status_bar.showMessage(f"{summary.wizard_name}: Configured {summary.case_name} (Re = {summary.reynolds_number:,.0f})")
 
     def action_generate_case(self):
-        """Export case directory structure and populate the live Dictionaries IDE."""
+        """Export case directory structure, HPC/Allrun scripts, and populate the live Dictionaries IDE."""
         generator = CaseGenerator(self.case_model)
         generated = generator.generate_case_files(self.case_output_dir)
+        scripts = HPCScriptGenerator.write_scripts(self.case_model, self.case_output_dir)
         self.dict_editor.set_case_directory(self.case_output_dir)
-        self.console.append(f"\n[OpenFOAM Studio] Successfully exported {len(generated)} files to {self.case_output_dir}:\n")
-        for rel_path in generated:
+        total_written = len(generated) + len(scripts)
+        self.console.append(f"\n[OpenFOAM Studio] Successfully exported {total_written} files to {self.case_output_dir}:\n")
+        for rel_path in list(generated.keys()) + list(scripts.keys()):
             self.console.append(f"  ✓ {rel_path}")
-        self.status_bar.showMessage(f"Case dictionaries generated in {self.case_output_dir.name}")
+        self.status_bar.showMessage(f"Case dictionaries & Allrun/HPC scripts generated in {self.case_output_dir.name}")
         self.bottom_tabs.setCurrentIndex(5)
+
+    def action_run_pareto_optimizer(self, apply_knee: bool = False):
+        """Run a 25-point 2D Response Surface & Multi-Objective Pareto Optimization in the docked panel."""
+        rep = ParetoOptimizerEngine.run_multi_objective_study(
+            self.case_model, apply_knee_to_model=apply_knee
+        )
+        if apply_knee:
+            self._load_model_into_ui()
+
+        front_rows = "".join(
+            f"• <b>Design #{pt.point_id}{' [UTOPIA KNEE]' if rep.knee_optimum and pt.point_id == rep.knee_optimum.point_id else ''}:</b> "
+            f"{rep.param1_name} = <b>{pt.param1_value:g} {rep.param1_unit}</b>, "
+            f"{rep.param2_name} = <b>{pt.param2_value:g} {rep.param2_unit}</b> &rarr; "
+            f"{rep.obj1_name} = <span style='color:#00E676;'><b>{pt.obj1_maximize:.2f} {rep.obj1_unit}</b></span>, "
+            f"{rep.obj2_name} = <span style='color:#FFD54F;'><b>{pt.obj2_minimize:.3f} {rep.obj2_unit}</b></span> "
+            f"(Re = {pt.reynolds_number:,.0f}, d<sub>utopia</sub> = {pt.utopia_distance:.3f})<br>"
+            for pt in rep.pareto_front
+        )
+        applied_badge = (
+            "<br><span style='color:#00E5FF;'><b>✓ Applied Utopia Knee Design Parameters to Active CaseModel & 3D Viewport.</b></span>"
+            if apply_knee else ""
+        )
+        html = (
+            f"<b>{rep.study_title}</b><br>"
+            f"<b>Case:</b> {rep.case_name} &nbsp;|&nbsp; <b>Evaluations:</b> {len(rep.grid_points)} (5&times;5 Full-Factorial DoE)<br>"
+            f"<b>Verdict:</b> <span style='color:#00E676;'><b>{rep.summary_verdict}</b></span>"
+            f"{applied_badge}<br><br>"
+            f"<b>Non-Dominated Pareto Frontier ({len(rep.pareto_front)} Optimal Trade-Off Designs):</b><br>"
+            f"{front_rows}"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(f"Pareto Optimizer: {len(rep.pareto_front)} Pareto points found ({rep.case_name})")
+
+    def action_browse_material_library(self):
+        """Display the 28-medium Engineering Material & Fluid Catalog in the docked panel and focus Settings."""
+        self.property_panel.show_node_properties("fluid", "properties")
+        rows = "".join(
+            f"• <b>[{s.category}] {s.name}:</b> "
+            f"&rho; = {s.density_kg_m3:g} kg/m³, "
+            f"&nu; = {s.kinematic_viscosity_m2_s:.2e} m²/s, "
+            f"c<sub>p</sub> = {s.specific_heat_cp:g} J/(kg&middot;K), "
+            f"k = {s.thermal_conductivity_k:g} W/(m&middot;K) — <i>{s.notes}</i><br>"
+            for s in MaterialLibrary.list_all()
+        )
+        html = (
+            f"<b>Engineering Material & Fluid Property Library (28 Validated Media)</b><br>"
+            f"<b>Active Study Fluid:</b> <span style='color:#00E5FF;'><b>{self.case_model.fluid.name}</b></span> "
+            f"(&rho; = {self.case_model.fluid.density:g} kg/m³, &nu; = {self.case_model.fluid.kinematic_viscosity:.2e} m²/s)<br>"
+            f"<i>Tip: Use the live search box in the left <b>Settings</b> panel to filter and apply any medium in one click.</i><br><br>"
+            f"{rows}"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(f"Material Library: 28 fluids, gases, liquid metals, biofluids & solids ready.")
+
+    def action_export_hpc_scripts(self):
+        """Generate OpenFOAM dictionaries plus executable Allrun, Allclean, SLURM, and PBS batch scripts."""
+        CaseGenerator(self.case_model).generate_case_files(self.case_output_dir)
+        scripts = HPCScriptGenerator.write_scripts(self.case_model, self.case_output_dir)
+        self.dict_editor.set_case_directory(self.case_output_dir)
+        allrun_preview = Path(scripts["Allrun"]).read_text(encoding="utf-8")
+        slurm_preview = Path(scripts["submit_slurm.sh"]).read_text(encoding="utf-8")
+        html = (
+            f"<b>HPC Cluster Batch Queue & OpenFOAM Execution Scripts Exported</b><br>"
+            f"• <b>Target Directory:</b> <code>{self.case_output_dir}</code><br>"
+            f"• <b>Generated Executable Scripts (+x):</b> <code>Allrun</code>, <code>Allclean</code>, "
+            f"<code>submit_slurm.sh</code>, <code>submit_pbs.pbs</code><br><br>"
+            f"<b>Allrun Workflow Preview:</b><pre style='color:#A5D6A7; font-size:11px;'>{allrun_preview}</pre>"
+            f"<b>SLURM Cluster Script Preview (submit_slurm.sh):</b><pre style='color:#90CAF9; font-size:11px;'>{slurm_preview}</pre>"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage("Exported executable Allrun, Allclean, submit_slurm.sh, and submit_pbs.pbs")
 
     def action_build_mesh(self):
         """Run Gmsh to generate 3D mesh file."""

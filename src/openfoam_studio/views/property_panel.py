@@ -13,6 +13,7 @@ from openfoam_studio.models.case_model import (
 from openfoam_studio.core.units import Units, UnitCategory
 from openfoam_studio.core.commands import CommandStack, ModifyBoundaryCommand, ModifyFluidCommand
 from openfoam_studio.core.benchmarks import BenchmarkSuite
+from openfoam_studio.core.materials import MaterialLibrary
 
 
 class PropertyPanel(QWidget):
@@ -181,11 +182,45 @@ class PropertyPanel(QWidget):
         self.model_modified.emit()
 
     def _build_fluid_panel(self):
-        self.title_label.setText("Fluid Properties")
-        box = QGroupBox("Incompressible Medium")
-        form = QFormLayout(box)
-
+        self.title_label.setText("Fluid & Material Properties")
         fluid = self.current_model.fluid
+
+        # Phase 10: Searchable Engineering Material & Fluid Library (28 Media)
+        lib_box = QGroupBox("Engineering Material & Fluid Library (28 Media)")
+        lib_layout = QVBoxLayout(lib_box)
+
+        filter_row = QHBoxLayout()
+        self.mat_cat_combo = QComboBox()
+        self.mat_cat_combo.addItems(["All", "Gas", "Liquid", "Liquid Metal", "Biofluid", "Solid"])
+        filter_row.addWidget(self.mat_cat_combo)
+
+        self.mat_search_edit = QLineEdit()
+        self.mat_search_edit.setPlaceholderText("Search (e.g. GaInSn, Blood, H2, Copper)...")
+        filter_row.addWidget(self.mat_search_edit)
+        lib_layout.addLayout(filter_row)
+
+        self.material_combo = QComboBox()
+        lib_layout.addWidget(self.material_combo)
+
+        def refresh_material_choices():
+            q = self.mat_search_edit.text()
+            cat = self.mat_cat_combo.currentText()
+            matches = MaterialLibrary.search(query=q, category=cat)
+            self.material_combo.clear()
+            for spec in matches:
+                self.material_combo.addItem(f"[{spec.category}] {spec.name}", spec.key)
+
+        self.mat_search_edit.textChanged.connect(lambda _: refresh_material_choices())
+        self.mat_cat_combo.currentIndexChanged.connect(lambda _: refresh_material_choices())
+        refresh_material_choices()
+
+        self.btn_apply_material = QPushButton("Apply Selected Material to Study")
+        self.btn_apply_material.clicked.connect(self._apply_selected_material)
+        lib_layout.addWidget(self.btn_apply_material)
+        self.container_layout.addWidget(lib_box)
+
+        box = QGroupBox(f"Active Fluid Medium: {fluid.name}")
+        form = QFormLayout(box)
 
         nu_spin = QDoubleSpinBox()
         nu_spin.setDecimals(8)
@@ -202,8 +237,25 @@ class PropertyPanel(QWidget):
         rho_spin.valueChanged.connect(lambda v: setattr(fluid, "density", v))
         form.addRow("Density (ρ):", rho_spin)
 
+        pr_spin = QDoubleSpinBox()
+        pr_spin.setDecimals(4)
+        pr_spin.setRange(0.001, 20000.0)
+        pr_spin.setValue(fluid.prandtl_number)
+        pr_spin.valueChanged.connect(lambda v: setattr(fluid, "prandtl_number", v))
+        form.addRow("Prandtl Number (Pr):", pr_spin)
+
         self.container_layout.addWidget(box)
         self.container_layout.addStretch()
+
+    def _apply_selected_material(self):
+        if not self.current_model or not hasattr(self, "material_combo"):
+            return
+        mat_key = self.material_combo.currentData()
+        if not mat_key:
+            return
+        MaterialLibrary.apply_to_model(self.current_model, mat_key)
+        self.model_modified.emit()
+        self.show_node_properties("fluid", "properties")
 
     def _build_turbulence_panel(self):
         self.title_label.setText("Turbulence Model")
