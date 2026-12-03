@@ -58,5 +58,5 @@ jobs:
       - name: Run End-to-End Smoke Verification
         run: uv run python smoke_test.py
 
-      - name: Run 7-Stage Canonical CFD Benchmark Verification Suite
+      - name: Run 30-Stage Canonical CFD Benchmark Verification Suite
         run: uv run python verify_benchmarks.py

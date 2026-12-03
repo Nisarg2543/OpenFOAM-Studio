@@ -35,12 +35,13 @@
 - [x] Standalone Desktop Bundle Spec (`packaging/openfoam-studio.spec`) & macOS `.dmg` Builder (`scripts/build_dist.sh`)
 - [x] GitHub Actions Cross-Platform Matrix CI (`.github/workflows/ci.yml`)
 
-### Phases 6–10: Endgame CAE IDE, CSG Composer, ParaView+ Analytics, Wizards & Pareto Optimization
+### Phases 6–11: Endgame CAE IDE, CSG Composer, ParaView+ Analytics, Wizards, Pareto & v2.0 Release (Completed)
 - [x] Live OpenFOAM Dictionary IDE & Syntax Validator (`dict_editor.py`, `dict_validator.py`), Native ASCII Field Reader (`foam_field_reader.py`), and Solver/Docker Preflight (`solver_env.py`)
 - [x] 3D Multi-Body CSG Scene Composer (`cad_composer.py`), `system/topoSetDict` CellZone Generator, 3D Patch Picker, and Roache (1994) 3-Grid Convergence Index GCI (`grid_convergence.py`)
 - [x] Composable ParaView+ Multi-Filter Overlays, Arbitrary 3D Plot Over Line + CSV Export (`probes.py`), and Side-by-Side Case Variant Comparator (`case_comparator.py`)
 - [x] Turnkey Guided Multiphysics Setup Wizards (`setup_wizards.py`) & 30/30 Canonical OpenFOAM Tutorials
-- [x] 2D Multi-Objective Pareto Optimizer (`pareto_optimizer.py`), 28-Medium Material & Fluid Library (`materials.py`), and Executable `Allrun`/`Allclean`/SLURM/PBS HPC Script Generator (`hpc_generator.py`)
+- [x] 2D Multi-Objective Pareto Optimizer (`pareto_optimizer.py`), 28-Medium Temperature-Dependent Material Library (`materials.py`), and Executable `Allrun`/`Allclean`/SLURM/PBS + Batch Queue Generator (`hpc_generator.py`)
+- [x] Non-Blocking `QThreadPool` Async Worker Engine (`async_worker.py`), CAE Keyboard Accelerators & Reference Guide (`engineering_guide.py`), 48 Automated Regression Tests, and v2.0.0 Cross-Platform Desktop Packaging (`packaging/openfoam-studio.spec`)
 
 ---
 

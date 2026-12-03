@@ -1,9 +1,13 @@
 """Tests for OpenFOAM Studio core engine, persistence, units, and commands."""
 
+import os
 import unittest
 import tempfile
 from pathlib import Path
 import numpy as np
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("PYVISTA_OFF_SCREEN", "true")
 
 from openfoam_studio.models.case_model import (
     CaseModel, BoundaryCondition, BoundaryType, TurbulenceModelType, SolverType, FluidProperties
@@ -35,6 +39,9 @@ from openfoam_studio.core.setup_wizards import GuidedSetupWizardEngine
 from openfoam_studio.core.materials import MaterialLibrary
 from openfoam_studio.core.pareto_optimizer import ParetoOptimizerEngine
 from openfoam_studio.core.hpc_generator import HPCScriptGenerator, HPCJobConfig
+from openfoam_studio.core.async_worker import AsyncWorkerManager
+from openfoam_studio.core.engineering_guide import EngineeringReferenceGuide
+import openfoam_studio
 
 
 class TestOpenFOAMStudioCore(unittest.TestCase):
@@ -625,6 +632,139 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
         self.assertIn("#SBATCH --partition=gpu-cfd", rendered["submit_slurm.sh"])
         self.assertIn("srun -n 16 simpleFoam -parallel", rendered["submit_slurm.sh"])
         self.assertIn("#PBS -l select=2:ncpus=8:mpiprocs=8", rendered["submit_pbs.pbs"])
+
+    def test_async_worker_pool_execution_and_progress(self):
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+        mgr = AsyncWorkerManager(max_threads=2)
+        progress_events = []
+        results = []
+
+        def sample_job(n: int, progress_cb=None):
+            if progress_cb:
+                progress_cb(50, "Halfway")
+            return n * n
+
+        mgr.task_progress.connect(lambda pct, msg: progress_events.append((pct, msg)))
+        mgr.submit("SquareCompute", sample_job, on_result=lambda r: results.append(r), n=12)
+        self.assertTrue(mgr.wait_for_done(5000))
+        app.processEvents()
+        self.assertEqual(results, [144])
+        self.assertTrue(any(pct == 50 for pct, _ in progress_events))
+
+    def test_async_worker_pool_error_capture(self):
+        from PySide6.QtWidgets import QApplication
+        app = QApplication.instance() or QApplication([])
+        mgr = AsyncWorkerManager(max_threads=1)
+        errors = []
+
+        def failing_job():
+            raise RuntimeError("Synthetic mesh failure")
+
+        mgr.submit("FailingJob", failing_job, on_error=lambda e: errors.append(e))
+        self.assertTrue(mgr.wait_for_done(5000))
+        app.processEvents()
+        self.assertEqual(len(errors), 1)
+        self.assertIn("Synthetic mesh failure", errors[0])
+
+    def test_material_temperature_scaling_laws(self):
+        air_600 = MaterialLibrary.evaluate_at_temperature("air_standard", 600.0)
+        air_300 = MaterialLibrary.CATALOG["air_standard"]
+        self.assertLess(air_600.density_kg_m3, air_300.density_kg_m3 * 0.60)
+        self.assertGreater(air_600.kinematic_viscosity_m2_s, air_300.kinematic_viscosity_m2_s)
+
+        water_350 = MaterialLibrary.evaluate_at_temperature("water_20c", 350.0)
+        water_293 = MaterialLibrary.CATALOG["water_20c"]
+        self.assertLess(water_350.kinematic_viscosity_m2_s, water_293.kinematic_viscosity_m2_s)
+
+        cu_400 = MaterialLibrary.evaluate_at_temperature("copper_c11000", 400.0)
+        self.assertEqual(cu_400.kinematic_viscosity_m2_s, 0.0)
+        self.assertGreater(cu_400.thermal_conductivity_k, 350.0)
+
+    def test_batch_job_queue_script_generation(self):
+        import os
+        models = [
+            BenchmarkSuite.create_benchmark_model("lid_driven_cavity"),
+            BenchmarkSuite.create_benchmark_model("naca0012_airfoil"),
+            BenchmarkSuite.create_benchmark_model("supersonic_delaval_nozzle"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            entries, script_path = HPCScriptGenerator.generate_batch_queue_script(models, Path(tmp_dir))
+            self.assertEqual(len(entries), 3)
+            self.assertTrue(script_path.exists())
+            self.assertTrue(os.access(script_path, os.X_OK))
+            txt = script_path.read_text(encoding="utf-8")
+            for m in models:
+                self.assertIn(m.case_name, txt)
+
+    def test_engineering_reference_guide_content(self):
+        html = EngineeringReferenceGuide.render_html_guide("2.0.0")
+        self.assertIn("OpenFOAM Studio v2.0.0", html)
+        self.assertEqual(len(EngineeringReferenceGuide.SHORTCUTS), 12)
+        self.assertEqual(len(EngineeringReferenceGuide.SOLVER_MATRIX), 5)
+        for solver_name in ("simpleFoam", "pimpleFoam", "buoyantSimpleFoam", "interFoam", "rhoSimpleFoam"):
+            self.assertIn(solver_name, html)
+
+    def test_tier5_porous_mrf_and_cyclone_physics(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            for b_id in ("porous_catalytic_converter", "rotating_mrf_mixer", "cyclone_swirl_separator"):
+                rep = BenchmarkSuite.verify_benchmark(b_id, root)
+                self.assertTrue(rep.passed, msg=b_id)
+
+    def test_tier6_cht_lagrangian_and_cavitation_physics(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            for b_id in ("cht_double_pipe_exchanger", "lagrangian_particle_impactor", "cavitating_hydrofoil_schnerr"):
+                rep = BenchmarkSuite.verify_benchmark(b_id, root)
+                self.assertTrue(rep.passed, msg=b_id)
+
+    def test_tier7_acoustics_dynamic_mesh_and_combustion(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            for b_id in ("acoustic_cavity_curle", "dynamic_mesh_oscillating_wing", "reacting_premixed_combustor"):
+                rep = BenchmarkSuite.verify_benchmark(b_id, root)
+                self.assertTrue(rep.passed, msg=b_id)
+
+    def test_tier8_mhd_radiation_and_non_newtonian(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            for b_id in ("mhd_hartmann_duct_flow", "radiative_furnace_p1", "non_newtonian_blood_stenosis"):
+                rep = BenchmarkSuite.verify_benchmark(b_id, root)
+                self.assertTrue(rep.passed, msg=b_id)
+
+    def test_tier9_rocket_nozzle_actuator_disk_and_cold_plate(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            for b_id in ("supersonic_delaval_nozzle", "wind_turbine_actuator_disk", "conjugate_heat_transfer_plate"):
+                rep = BenchmarkSuite.verify_benchmark(b_id, root)
+                self.assertTrue(rep.passed, msg=b_id)
+
+    def test_tier10_fsi_species_plume_and_overset_mesh(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            for b_id in ("fsi_flexible_cantilever_flap", "species_dispersion_plume", "overset_falling_cylinder"):
+                rep = BenchmarkSuite.verify_benchmark(b_id, root)
+                self.assertTrue(rep.passed, msg=b_id)
+
+    def test_domain_preset_switching_roundtrip(self):
+        model = CaseModel()
+        for dtype_key in BenchmarkSuite.DOMAIN_TO_BENCHMARK.keys():
+            BenchmarkSuite.apply_domain_preset(model, dtype_key)
+            self.assertEqual(model.geometry.domain_type, dtype_key)
+            domain_mesh, patches = MeshBuilder.build_channel_with_obstacle(model.geometry)
+            self.assertGreater(domain_mesh.n_cells, 0, msg=f"Empty mesh for {dtype_key}")
+            self.assertGreater(len(patches), 0, msg=f"No patches for {dtype_key}")
+
+    def test_release_packaging_and_version_metadata(self):
+        self.assertEqual(openfoam_studio.__version__, "2.0.0")
+        repo_root = Path(__file__).resolve().parent.parent
+        pyproject_txt = (repo_root / "pyproject.toml").read_text(encoding="utf-8")
+        spec_txt = (repo_root / "packaging" / "openfoam-studio.spec").read_text(encoding="utf-8")
+        ci_txt = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn('version = "2.0.0"', pyproject_txt)
+        self.assertIn('"2.0.0"', spec_txt)
+        self.assertIn("30-Stage Canonical CFD Benchmark", ci_txt)
 
 
 if __name__ == "__main__":

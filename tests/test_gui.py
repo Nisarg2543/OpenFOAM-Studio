@@ -242,6 +242,46 @@ class TestGUIWidgets(unittest.TestCase):
         self.app.sendPostedEvents()
         self.app.processEvents()
 
+    def test_engineering_guide_and_workspace_reset(self):
+        win = MainWindow()
+        win.action_show_engineering_guide()
+        plain = win.diagnostics_view.toPlainText()
+        self.assertIn("OpenFOAM Studio v2.0.0", plain)
+        self.assertIn("Ctrl+Shift+P", plain)
+        win.action_reset_workspace_layout()
+        self.assertFalse(win.tree_dock.isFloating())
+        self.assertFalse(win.prop_dock.isFloating())
+        self.assertFalse(win.bottom_dock.isFloating())
+        win.close()
+        win.deleteLater()
+        del win
+        self.app.sendPostedEvents()
+        self.app.processEvents()
+
+    def test_async_background_worker_in_mainwindow(self):
+        win = MainWindow()
+        observed = []
+
+        def quick_job(progress_cb=None):
+            if progress_cb:
+                progress_cb(60, "Computing...")
+            return 42
+
+        win.worker_manager.submit(
+            "QuickMeshCalc",
+            quick_job,
+            on_result=lambda val: observed.append(val),
+        )
+        self.assertTrue(win.worker_manager.wait_for_done(5000))
+        self.app.processEvents()
+        self.assertEqual(observed, [42])
+        self.assertTrue(win.task_progress.isHidden())
+        win.close()
+        win.deleteLater()
+        del win
+        self.app.sendPostedEvents()
+        self.app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

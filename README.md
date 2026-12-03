@@ -1,6 +1,6 @@
-# OpenFOAM Studio
+# OpenFOAM Studio (v2.0.0)
 
-> An open-source, COMSOL-style desktop GUI and Model Builder for the OpenFOAM CFD solver suite. Built with **PySide6 (Qt6)**, **PyVista / VTK**, **Gmsh**, and **PyQtGraph**.
+> An open-source, COMSOL-style desktop GUI, Multiphysics CFD Model Builder, and ParaView+ 3D Post-Processing Studio for the OpenFOAM solver suite. Built with **PySide6 (Qt6)**, **PyVista / VTK**, **Gmsh**, and **PyQtGraph**.
 
 ---
 
@@ -29,7 +29,9 @@
 - **Design Exploration, Material Database & HPC Cluster Execution**:
   - **2D Multi-Objective Pareto Optimizer (`pareto_optimizer.py`)**: 25-point full-factorial response surfaces extracting exact non-dominated Pareto trade-off frontiers and Utopia-knee optimal designs.
   - **Searchable Engineering Material & Fluid Library (`materials.py`)**: 28 validated gases, liquids, coolants, liquid metals ($\text{GaInSn}$, $\text{Na}$, $\text{Hg}$, FLiBe), biofluids (Whole Blood Bird-Carreau), and structural/CHT solids (Aluminum 6061, Copper, 316L, Ti-6Al-4V, Silicon, PDMS).
-  - **HPC Batch Queue & OpenFOAM Workflow Scripts (`hpc_generator.py`)**: One-click generation of executable `Allrun`, `Allclean`, `submit_slurm.sh`, and `submit_pbs.pbs` scripts with automatic `topoSet`, `setFields`, and MPI `decomposePar`/`reconstructPar` orchestration.
+  - **HPC Batch Queue & OpenFOAM Workflow Scripts (`hpc_generator.py`)**: One-click generation of executable `Allrun`, `Allclean`, `submit_slurm.sh`, `submit_pbs.pbs`, and multi-case `run_batch_queue.sh` runners with automatic `topoSet`, `setFields`, and MPI `decomposePar`/`reconstructPar` orchestration.
+- **60 FPS Async Threading & Production CAE Ergonomics**:
+  - Non-blocking `QThreadPool` background task engine (`async_worker.py`) with status-bar progress indicator, full keyboard accelerator bindings (`Ctrl+G`, `Ctrl+M`, `F5`, `Ctrl+Shift+P`, `Ctrl+Shift+G`, `Ctrl+Shift+B`, `F1`), and an in-app CFD Engineering & Solver Reference Guide (`engineering_guide.py`).
 
 ---
 

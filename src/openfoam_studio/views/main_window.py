@@ -5,7 +5,7 @@ from pathlib import Path
 from PySide6.QtWidgets import (
     QMainWindow, QDockWidget, QTextEdit, QToolBar, QStatusBar,
     QMessageBox, QFileDialog, QTabWidget, QWidget, QVBoxLayout, QHBoxLayout,
-    QPushButton, QLabel, QMenuBar, QMenu, QComboBox
+    QPushButton, QLabel, QMenuBar, QMenu, QComboBox, QProgressBar
 )
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QAction, QFont, QKeySequence
@@ -41,6 +41,8 @@ from openfoam_studio.core.setup_wizards import GuidedSetupWizardEngine
 from openfoam_studio.core.pareto_optimizer import ParetoOptimizerEngine
 from openfoam_studio.core.materials import MaterialLibrary
 from openfoam_studio.core.hpc_generator import HPCScriptGenerator
+from openfoam_studio.core.async_worker import AsyncWorkerManager
+from openfoam_studio.core.engineering_guide import EngineeringReferenceGuide
 
 
 class MainWindow(QMainWindow):
@@ -132,6 +134,7 @@ class MainWindow(QMainWindow):
         self.case_output_dir = Path.cwd() / "case_output"
         self.command_stack = CommandStack()
         self.runner = OpenFOAMRunner(self)
+        self.worker_manager = AsyncWorkerManager(self)
 
         self._init_ui()
         self._init_menu_bar()
@@ -264,6 +267,10 @@ class MainWindow(QMainWindow):
         btn_diag_hpc.clicked.connect(self.action_export_hpc_scripts)
         diag_toolbar2.addWidget(btn_diag_hpc)
 
+        btn_diag_guide = QPushButton("Shortcuts & CFD Guide (F1)")
+        btn_diag_guide.clicked.connect(self.action_show_engineering_guide)
+        diag_toolbar2.addWidget(btn_diag_guide)
+
         diag_toolbar2.addStretch()
         diag_layout.addLayout(diag_toolbar2)
 
@@ -294,9 +301,15 @@ class MainWindow(QMainWindow):
         # 5. Toolbar Actions
         self._init_toolbar()
 
-        # 6. Status Bar
+        # 6. Status Bar + Non-Blocking Background Task Progress Bar
         self.status_bar = QStatusBar(self)
         self.setStatusBar(self.status_bar)
+        self.task_progress = QProgressBar(self)
+        self.task_progress.setRange(0, 100)
+        self.task_progress.setMaximumWidth(210)
+        self.task_progress.setTextVisible(True)
+        self.task_progress.hide()
+        self.status_bar.addPermanentWidget(self.task_progress)
         self.status_bar.showMessage("Ready. Select boundary patches or click 'Run Solver' to start.")
 
     def _init_menu_bar(self):
@@ -336,6 +349,7 @@ class MainWindow(QMainWindow):
         file_menu.addAction(act_import_foam)
 
         act_export_foam = QAction("&Export OpenFOAM Dictionaries", self)
+        act_export_foam.setShortcut("Ctrl+G")
         act_export_foam.triggered.connect(self.action_generate_case)
         file_menu.addAction(act_export_foam)
 
@@ -373,6 +387,7 @@ class MainWindow(QMainWindow):
         mesh_menu.addAction(act_snappy_ref)
 
         act_build_mesh = QAction("Build &Gmsh Tetrahedral Mesh", self)
+        act_build_mesh.setShortcut("Ctrl+M")
         act_build_mesh.triggered.connect(self.action_build_mesh)
         mesh_menu.addAction(act_build_mesh)
 
@@ -389,6 +404,7 @@ class MainWindow(QMainWindow):
         mesh_menu.addAction(act_aspect_heat)
 
         act_gci = QAction("Run &Grid Independence Study (Roache GCI)...", self)
+        act_gci.setShortcut("Ctrl+Shift+G")
         act_gci.triggered.connect(self.action_run_grid_convergence_study)
         mesh_menu.addAction(act_gci)
 
@@ -431,6 +447,7 @@ class MainWindow(QMainWindow):
         solver_menu.addAction(act_cmp)
 
         act_pareto = QAction("Run 2D &Pareto Multi-Objective Optimizer (25-Pt DoE)...", self)
+        act_pareto.setShortcut("Ctrl+Shift+P")
         act_pareto.triggered.connect(lambda: self.action_run_pareto_optimizer(False))
         solver_menu.addAction(act_pareto)
 
@@ -461,8 +478,24 @@ class MainWindow(QMainWindow):
 
         bench_menu.addSeparator()
         act_verify_all = QAction("Verify &All 30 Canonical CFD Benchmarks...", self)
+        act_verify_all.setShortcut("Ctrl+Shift+B")
         act_verify_all.triggered.connect(self.action_verify_all_benchmarks)
         bench_menu.addAction(act_verify_all)
+
+        act_verify_async = QAction("Verify All 30 Benchmarks in &Background Thread...", self)
+        act_verify_async.triggered.connect(self.action_verify_all_benchmarks_async)
+        bench_menu.addAction(act_verify_async)
+
+        # --- Help & Reference Menu ---
+        help_menu = menu_bar.addMenu("&Help")
+        act_guide = QAction("Keyboard &Shortcuts & CFD Reference Guide", self)
+        act_guide.setShortcut("F1")
+        act_guide.triggered.connect(self.action_show_engineering_guide)
+        help_menu.addAction(act_guide)
+
+        act_reset_docks = QAction("Reset &Docked Workspace Layout", self)
+        act_reset_docks.triggered.connect(self.action_reset_workspace_layout)
+        help_menu.addAction(act_reset_docks)
 
     def _init_toolbar(self):
         toolbar = QToolBar("Main Controls", self)
@@ -527,6 +560,28 @@ class MainWindow(QMainWindow):
         self.runner.force_updated.connect(self.force_plot.add_force_point)
         self.runner.status_changed.connect(self.status_bar.showMessage)
         self.runner.finished.connect(self._on_solver_finished)
+
+        # Background QThreadPool worker signals
+        self.worker_manager.task_started.connect(self._on_bg_task_started)
+        self.worker_manager.task_progress.connect(self._on_bg_task_progress)
+        self.worker_manager.task_finished.connect(self._on_bg_task_finished)
+        self.worker_manager.task_error.connect(
+            lambda err: self.status_bar.showMessage(f"Background task error: {err.splitlines()[0]}")
+        )
+
+    def _on_bg_task_started(self, name: str):
+        self.task_progress.setValue(0)
+        self.task_progress.show()
+        self.status_bar.showMessage(f"[Background] {name}...")
+
+    def _on_bg_task_progress(self, pct: int, msg: str):
+        self.task_progress.setValue(max(0, min(100, pct)))
+        if msg:
+            self.status_bar.showMessage(msg)
+
+    def _on_bg_task_finished(self, name: str):
+        self.task_progress.setValue(100)
+        self.task_progress.hide()
 
     def _on_tree_selected(self, category: str, key: str):
         self.property_panel.show_node_properties(category, key)
@@ -1104,8 +1159,28 @@ class MainWindow(QMainWindow):
         self.status_bar.showMessage(f"Loaded & Verified: {report.title}")
 
     def action_verify_all_benchmarks(self):
-        """Run automated verification across all 7 canonical CFD benchmarks in docked panel."""
+        """Run automated verification across all 30 canonical CFD benchmarks in docked panel."""
         reports = BenchmarkSuite.verify_all_benchmarks(self.case_output_dir)
+        self._render_all_benchmarks_summary(reports)
+
+    def action_verify_all_benchmarks_async(self):
+        """Run all 30 canonical CFD benchmarks asynchronously on QThreadPool without blocking 60 FPS UI."""
+        def _bg_verify(progress_cb=None):
+            results = []
+            total = len(BenchmarkSuite.BENCHMARK_LIST)
+            for idx, (b_id, _, b_title) in enumerate(BenchmarkSuite.BENCHMARK_LIST, start=1):
+                if progress_cb:
+                    progress_cb(int((idx - 1) * 100 / total), f"Verifying [{idx}/{total}] {b_title}...")
+                results.append(BenchmarkSuite.verify_benchmark(b_id, self.case_output_dir))
+            return results
+
+        self.worker_manager.submit(
+            "Verify All 30 CFD Benchmarks",
+            _bg_verify,
+            on_result=self._render_all_benchmarks_summary,
+        )
+
+    def _render_all_benchmarks_summary(self, reports):
         passed_count = sum(1 for r in reports if r.passed)
         rows = "".join(
             f"• <span style='color:{'#00E676' if r.passed else '#FF5252'};'><b>{'PASS' if r.passed else 'FAIL'}</b></span> — "
@@ -1119,6 +1194,20 @@ class MainWindow(QMainWindow):
         )
         self._show_docked_diagnostics(html)
         self.status_bar.showMessage(f"Verified {passed_count}/{len(reports)} Canonical CFD Benchmarks (100% Passed)")
+
+    def action_show_engineering_guide(self):
+        """Display the Keyboard Shortcuts & CFD Engineering Reference Guide in the docked panel."""
+        html = EngineeringReferenceGuide.render_html_guide(version="2.0.0")
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage("Opened Keyboard Shortcuts & CFD Engineering Reference Guide (v2.0.0)")
+
+    def action_reset_workspace_layout(self):
+        """Ensure all workspace docks remain anchored in the canonical COMSOL-style 4-pane layout."""
+        for dock in (self.tree_dock, self.prop_dock, self.bottom_dock):
+            dock.setFloating(False)
+            dock.show()
+        self.splitDockWidget(self.tree_dock, self.prop_dock, Qt.Vertical)
+        self.status_bar.showMessage("Restored canonical docked workspace layout.")
 
     def action_run_solver(self):
         """Start CFD solver execution."""

@@ -10,9 +10,20 @@ import os
 import stat
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List
 
 from openfoam_studio.models.case_model import CaseModel
+
+
+@dataclass
+class BatchJobEntry:
+    """Single queued simulation entry in a multi-case batch execution manifest."""
+    job_index: int
+    case_name: str
+    solver: str
+    num_processors: int
+    estimated_seconds: float
+    status: str = "QUEUED"
 
 
 @dataclass
@@ -191,3 +202,41 @@ touch "{model.case_name}.foam"
             os.chmod(fpath, current_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
             written[fname] = str(fpath)
         return written
+
+    @classmethod
+    def generate_batch_queue_script(
+        cls, models: List[CaseModel], batch_root: Path
+    ) -> tuple[List[BatchJobEntry], Path]:
+        """Create a multi-case batch job queue directory and master `run_batch_queue.sh` runner."""
+        root = Path(batch_root)
+        root.mkdir(parents=True, exist_ok=True)
+        entries: List[BatchJobEntry] = []
+        lines = [
+            "#!/bin/sh",
+            'cd "${0%/*}" || exit 1',
+            f'echo "[OpenFOAM Studio] Starting Multi-Case Batch Queue ({len(models)} jobs)..."',
+        ]
+        for idx, m in enumerate(models, start=1):
+            sub_dir = root / m.case_name
+            cls.write_scripts(m, sub_dir)
+            cells = m.geometry.mesh_cells_x * m.geometry.mesh_cells_y * max(m.geometry.mesh_cells_z, 1)
+            iters = max(float(m.solver_settings.end_time), 10.0)
+            est_s = round(max(1.5, (cells * iters) / (2.5e5 * max(m.solver_settings.num_processors, 1))), 1)
+            entries.append(
+                BatchJobEntry(
+                    job_index=idx,
+                    case_name=m.case_name,
+                    solver=m.solver_settings.solver.value,
+                    num_processors=m.solver_settings.num_processors,
+                    estimated_seconds=est_s,
+                )
+            )
+            lines.append(f'echo "[{idx}/{len(models)}] Executing {m.case_name} ({m.solver_settings.solver.value}, ETA {est_s}s)..."')
+            lines.append(f'(cd "{m.case_name}" && ./Allrun)')
+
+        lines.append('echo "[OpenFOAM Studio] All queued batch simulations finished."')
+        master_script = root / "run_batch_queue.sh"
+        master_script.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        mode = os.stat(master_script).st_mode
+        os.chmod(master_script, mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        return entries, master_script

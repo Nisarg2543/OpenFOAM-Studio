@@ -478,3 +478,55 @@ class MaterialLibrary:
                 model.non_newtonian.nu0 = spec.kinematic_viscosity_m2_s * 16.0
 
         return spec
+
+    @classmethod
+    def evaluate_at_temperature(cls, material_key: str, temperature_k: float) -> MaterialSpec:
+        """Compute temperature-adjusted density, kinematic viscosity, and conductivity at T [K].
+
+        Uses ideal-gas density + Sutherland dynamic viscosity for gases, Andrade exponential
+        viscosity + thermal expansion for liquids/biofluids/liquid metals, and weak phonon/electron
+        thermal conductivity scaling for solids.
+        """
+        import math
+        if material_key not in cls.CATALOG:
+            raise KeyError(f"Unknown material key: {material_key}")
+        base = cls.CATALOG[material_key]
+        t_k = max(float(temperature_k), 50.0)
+        t_ref = 300.0
+
+        if base.category == "Gas":
+            # Ideal gas density rho(T) = rho_ref * (T_ref / T) & Sutherland viscosity law
+            rho_t = base.density_kg_m3 * (t_ref / t_k)
+            mu_ref = base.density_kg_m3 * base.kinematic_viscosity_m2_s
+            s_const = 110.4
+            mu_t = mu_ref * ((t_k / t_ref) ** 1.5) * ((t_ref + s_const) / (t_k + s_const))
+            nu_t = mu_t / max(rho_t, 1e-6)
+            k_t = base.thermal_conductivity_k * ((t_k / t_ref) ** 0.80)
+        elif base.category in ("Liquid", "Liquid Metal", "Biofluid"):
+            beta = base.thermal_expansion_beta if base.thermal_expansion_beta > 0.0 else 2.5e-4
+            rho_t = max(base.density_kg_m3 * (1.0 - beta * (t_k - t_ref)), 50.0)
+            # Andrade liquid viscosity correlation: nu(T) = nu_ref * exp(B * (1/T - 1/T_ref))
+            b_act = 1650.0 if base.category != "Liquid Metal" else 650.0
+            nu_t = base.kinematic_viscosity_m2_s * math.exp(b_act * ((1.0 / t_k) - (1.0 / t_ref)))
+            k_t = base.thermal_conductivity_k * (1.0 + 0.0005 * (t_k - t_ref))
+        else:
+            rho_t = base.density_kg_m3
+            nu_t = 0.0
+            k_t = base.thermal_conductivity_k * (1.0 - 0.0002 * (t_k - t_ref))
+
+        return MaterialSpec(
+            key=base.key,
+            name=f"{base.name} @ {t_k:.0f} K",
+            category=base.category,
+            density_kg_m3=round(rho_t, 5),
+            kinematic_viscosity_m2_s=nu_t,
+            specific_heat_cp=base.specific_heat_cp,
+            thermal_conductivity_k=round(k_t, 5),
+            prandtl_number=base.prandtl_number,
+            thermal_expansion_beta=base.thermal_expansion_beta,
+            mol_weight_kg_kmol=base.mol_weight_kg_kmol,
+            electrical_conductivity_s_m=base.electrical_conductivity_s_m,
+            youngs_modulus_pa=base.youngs_modulus_pa,
+            poisson_ratio=base.poisson_ratio,
+            notes=base.notes,
+        )
