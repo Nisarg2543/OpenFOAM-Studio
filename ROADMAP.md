@@ -45,6 +45,7 @@
 - [x] **Phase 12**: 64-Sample Stratified Latin-Hypercube Uncertainty Quantification & Sobol/Tornado Sensitivity (`uncertainty_quantification.py`), Self-Contained HTML5 + Vector SVG Executive Report Exporter (`html_report_exporter.py`), and ParaView+ 3D Surface Oil-Flow & Skin-Friction Streaklines (`viewport_3d.py`)
 - [x] **Phase 13**: AST-Sandboxed Custom Field Expression Calculator (`field_calculator.py`), Continuous Adjoint Shape & Topology Sensitivity Engine + `system/optimisationDict` (`adjoint_optimizer.py`), and Reproducible Python CAE Macro Exporter (`macro_recorder.py`)
 - [x] **Phase 14**: Snapshot POD & Exact DMD Modal Decomposition (`rom_pod_dmd.py`), Hanning-FFT Spectral & Strouhal/OASPL Analyzer (`spectral_fft.py`), and 4-View Orthographic & Isometric SVG Quad-Sheet Exporter (`quad_storyboard.py`)
+- [x] **Phase 15**: Lossless Schema v2.0 `.foamproj` Persistence across all 16 Multiphysics Models (`project_manager.py`), Docked Mesh & Multiphysics Settings Inspectors (`property_panel.py`, `model_tree.py`), and Universal `ModifyAttributeCommand` Undo/Redo (`commands.py`)
 
 ---
 

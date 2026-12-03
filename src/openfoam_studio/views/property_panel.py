@@ -3,7 +3,7 @@
 from typing import Optional
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit, QComboBox,
-    QDoubleSpinBox, QSpinBox, QLabel, QGroupBox, QScrollArea, QPushButton
+    QDoubleSpinBox, QSpinBox, QLabel, QGroupBox, QScrollArea, QPushButton, QCheckBox
 )
 from PySide6.QtCore import Signal
 
@@ -11,7 +11,9 @@ from openfoam_studio.models.case_model import (
     CaseModel, BoundaryCondition, BoundaryType, TurbulenceModelType, SolverType
 )
 from openfoam_studio.core.units import Units, UnitCategory
-from openfoam_studio.core.commands import CommandStack, ModifyBoundaryCommand, ModifyFluidCommand
+from openfoam_studio.core.commands import (
+    CommandStack, ModifyBoundaryCommand, ModifyFluidCommand, ModifyAttributeCommand
+)
 from openfoam_studio.core.benchmarks import BenchmarkSuite
 from openfoam_studio.core.materials import MaterialLibrary
 
@@ -72,6 +74,10 @@ class PropertyPanel(QWidget):
             self._build_turbulence_panel()
         elif category == "geometry":
             self._build_geometry_panel()
+        elif category == "mesh":
+            self._build_mesh_panel()
+        elif category == "multiphysics":
+            self._build_multiphysics_panel(key)
         elif category == "solver":
             self._build_solver_panel()
         else:
@@ -80,6 +86,14 @@ class PropertyPanel(QWidget):
             lbl.setStyleSheet("color: #AAA;")
             self.container_layout.addWidget(lbl)
             self.container_layout.addStretch()
+
+    def _apply_attr(self, target_obj, attr_name: str, value, label: str = ""):
+        """Apply a reversible property edit through CommandStack and emit model_modified."""
+        if getattr(target_obj, attr_name) == value:
+            return
+        cmd = ModifyAttributeCommand(target_obj, attr_name, value, label or f"Set {attr_name}")
+        self.command_stack.execute(cmd)
+        self.model_modified.emit()
 
     def _build_boundary_panel(self, patch_name: str):
         bc = self.current_model.boundaries.get(patch_name)
@@ -97,11 +111,20 @@ class PropertyPanel(QWidget):
         type_combo.setCurrentText(bc.btype.value)
 
         def on_type_changed(idx):
-            bc.btype = type_combo.currentData()
-            self.model_modified.emit()
+            self._apply_attr(bc, "btype", type_combo.currentData(), f"Set {patch_name} Type")
             self._build_boundary_panel(patch_name)
         type_combo.currentIndexChanged.connect(on_type_changed)
         form.addRow("Type:", type_combo)
+
+        # Thermal temperature control (Kelvin) for isothermalWall & velocityInlet
+        if bc.btype in [BoundaryType.ISOTHERMAL_WALL, BoundaryType.VELOCITY_INLET, BoundaryType.PRESSURE_OUTLET]:
+            t_spin = QDoubleSpinBox()
+            t_spin.setRange(50.0, 4000.0)
+            t_spin.setSingleStep(5.0)
+            t_spin.setValue(bc.temperature)
+            t_spin.setSuffix(" K")
+            t_spin.valueChanged.connect(lambda v: self._apply_attr(bc, "temperature", float(v), f"Set {patch_name} T"))
+            form.addRow("Temperature (T):", t_spin)
 
         # Velocity controls with Unit Converter dropdown
         if bc.btype in [BoundaryType.VELOCITY_INLET, BoundaryType.PRESSURE_OUTLET, BoundaryType.MOVING_WALL]:
@@ -178,8 +201,8 @@ class PropertyPanel(QWidget):
     def _update_velocity(self, bc: BoundaryCondition, index: int, val: float):
         vel = list(bc.velocity)
         vel[index] = val
-        bc.velocity = (vel[0], vel[1], vel[2])
-        self.model_modified.emit()
+        new_vel = (vel[0], vel[1], vel[2])
+        self._apply_attr(bc, "velocity", new_vel, f"Set {bc.name} Velocity")
 
     def _build_fluid_panel(self):
         self.title_label.setText("Fluid & Material Properties")
@@ -227,21 +250,21 @@ class PropertyPanel(QWidget):
         nu_spin.setRange(1e-8, 1.0)
         nu_spin.setValue(fluid.kinematic_viscosity)
         nu_spin.setSuffix(" m²/s")
-        nu_spin.valueChanged.connect(lambda v: setattr(fluid, "kinematic_viscosity", v))
+        nu_spin.valueChanged.connect(lambda v: self._apply_attr(fluid, "kinematic_viscosity", float(v), "Set Viscosity nu"))
         form.addRow("Kinematic Viscosity (ν):", nu_spin)
 
         rho_spin = QDoubleSpinBox()
         rho_spin.setRange(0.01, 20000.0)
         rho_spin.setValue(fluid.density)
         rho_spin.setSuffix(" kg/m³")
-        rho_spin.valueChanged.connect(lambda v: setattr(fluid, "density", v))
+        rho_spin.valueChanged.connect(lambda v: self._apply_attr(fluid, "density", float(v), "Set Density rho"))
         form.addRow("Density (ρ):", rho_spin)
 
         pr_spin = QDoubleSpinBox()
         pr_spin.setDecimals(4)
         pr_spin.setRange(0.001, 20000.0)
         pr_spin.setValue(fluid.prandtl_number)
-        pr_spin.valueChanged.connect(lambda v: setattr(fluid, "prandtl_number", v))
+        pr_spin.valueChanged.connect(lambda v: self._apply_attr(fluid, "prandtl_number", float(v), "Set Prandtl Pr"))
         form.addRow("Prandtl Number (Pr):", pr_spin)
 
         self.container_layout.addWidget(box)
@@ -268,8 +291,7 @@ class PropertyPanel(QWidget):
         combo.setCurrentText(self.current_model.turbulence_model.value)
 
         def on_turb_change(idx):
-            self.current_model.turbulence_model = combo.currentData()
-            self.model_modified.emit()
+            self._apply_attr(self.current_model, "turbulence_model", combo.currentData(), "Set Turbulence Model")
         combo.currentIndexChanged.connect(on_turb_change)
 
         form.addRow("Model Type:", combo)
@@ -475,8 +497,168 @@ class PropertyPanel(QWidget):
         self.show_node_properties("geometry", "domain")
 
     def _update_geom(self, field: str, value: float):
-        setattr(self.current_model.geometry, field, value)
-        self.model_modified.emit()
+        self._apply_attr(self.current_model.geometry, field, value, f"Edit Geometry {field}")
+
+    def _build_mesh_panel(self):
+        """Docked Mesh Configuration, Grading, Prism Boundary Layers & Wake Refinement Studio."""
+        self.title_label.setText("Mesh & Refinement Studio")
+        geom = self.current_model.geometry
+        bl = geom.boundary_layers
+        rbox = geom.refinement_box
+
+        # 1. Structured blockMesh Resolution & Grading
+        bm_box = QGroupBox("Structured blockMesh Resolution & Grading")
+        bm_form = QFormLayout(bm_box)
+        for attr, lbl, lo, hi in [
+            ("mesh_cells_x", "Cells X (Nx):", 4, 800),
+            ("mesh_cells_y", "Cells Y (Ny):", 4, 800),
+            ("mesh_cells_z", "Cells Z (Nz):", 1, 400),
+        ]:
+            sp = QSpinBox()
+            sp.setRange(lo, hi)
+            sp.setValue(int(getattr(geom, attr)))
+            sp.valueChanged.connect(lambda v, a=attr: self._apply_attr(geom, a, int(v), f"Set {a}"))
+            bm_form.addRow(lbl, sp)
+
+        for attr, lbl in [
+            ("grading_x", "Expansion Grading Rx:"),
+            ("grading_y", "Expansion Grading Ry:"),
+            ("grading_z", "Expansion Grading Rz:"),
+        ]:
+            dsp = QDoubleSpinBox()
+            dsp.setRange(0.05, 50.0)
+            dsp.setSingleStep(0.1)
+            dsp.setValue(float(getattr(geom, attr)))
+            dsp.valueChanged.connect(lambda v, a=attr: self._apply_attr(geom, a, float(v), f"Set {a}"))
+            bm_form.addRow(lbl, dsp)
+        self.container_layout.addWidget(bm_box)
+
+        # 2. Viscous Boundary Layer Inflation (y+)
+        bl_box = QGroupBox("Viscous Prism Layers (y+ Inflation)")
+        bl_form = QFormLayout(bl_box)
+        chk_bl = QCheckBox("Enable Boundary Layer Inflation")
+        chk_bl.setChecked(bl.enabled)
+        chk_bl.toggled.connect(lambda v: self._apply_attr(bl, "enabled", bool(v), "Toggle Prism Layers"))
+        bl_form.addRow(chk_bl)
+
+        yp_sp = QDoubleSpinBox()
+        yp_sp.setRange(0.1, 300.0)
+        yp_sp.setValue(bl.target_yplus)
+        yp_sp.valueChanged.connect(lambda v: self._apply_attr(bl, "target_yplus", float(v), "Set Target y+"))
+        bl_form.addRow("Target y+:", yp_sp)
+
+        nl_sp = QSpinBox()
+        nl_sp.setRange(1, 25)
+        nl_sp.setValue(bl.num_layers)
+        nl_sp.valueChanged.connect(lambda v: self._apply_attr(bl, "num_layers", int(v), "Set Layer Count"))
+        bl_form.addRow("Prism Layers:", nl_sp)
+        self.container_layout.addWidget(bl_box)
+
+        # 3. snappyHexMesh 3D Wake Refinement Box
+        ref_box = QGroupBox("snappyHexMesh 3D Wake Refinement Box")
+        ref_form = QFormLayout(ref_box)
+        chk_ref = QCheckBox("Enable Wake Refinement Region")
+        chk_ref.setChecked(rbox.enabled)
+        chk_ref.toggled.connect(lambda v: self._apply_attr(rbox, "enabled", bool(v), "Toggle Wake Refinement"))
+        ref_form.addRow(chk_ref)
+
+        lvl_sp = QSpinBox()
+        lvl_sp.setRange(1, 6)
+        lvl_sp.setValue(rbox.refinement_level)
+        lvl_sp.valueChanged.connect(lambda v: self._apply_attr(rbox, "refinement_level", int(v), "Set Refinement Level"))
+        ref_form.addRow("Refinement Level:", lvl_sp)
+
+        xmax_sp = QDoubleSpinBox()
+        xmax_sp.setRange(0.05, 100.0)
+        xmax_sp.setValue(rbox.max_pt[0])
+        xmax_sp.setSuffix(" m")
+        xmax_sp.valueChanged.connect(
+            lambda v: self._apply_attr(rbox, "max_pt", (float(v), rbox.max_pt[1], rbox.max_pt[2]), "Set Wake Box Xmax")
+        )
+        ref_form.addRow("Wake Box Xmax:", xmax_sp)
+
+        self.container_layout.addWidget(ref_box)
+        self.container_layout.addStretch()
+
+    def _build_multiphysics_panel(self, sub_key: str):
+        """Docked Multiphysics Sub-Model Inspector covering all 16 OpenFOAM physics extensions."""
+        import dataclasses
+        m = self.current_model
+        sub_names = [
+            ("multiphase", "VOF Multiphase (interFoam)"),
+            ("porous_media", "Porous Media (Darcy-Forchheimer)"),
+            ("mrf_rotation", "MRF Rotating Impeller"),
+            ("lagrangian_cloud", "Lagrangian Particle Cloud"),
+            ("cavitation", "Schnerr-Sauer Cavitation"),
+            ("acoustics", "Curle Aeroacoustics"),
+            ("dynamic_mesh", "Dynamic Oscillating Mesh"),
+            ("combustion", "Premixed Flameholder Combustion"),
+            ("mhd", "MHD Hartmann Liquid Metal"),
+            ("radiation", "P1 Thermal Radiation"),
+            ("non_newtonian", "Bird-Carreau Non-Newtonian"),
+            ("actuator_disk", "Wind Turbine Actuator Disk"),
+            ("cht_multiregion", "Multi-Region CHT Solid"),
+            ("fsi", "FSI Elastic Cantilever Flap"),
+            ("species_transport", "Passive Scalar Plume (0/s)"),
+            ("overset_mesh", "Overset Chimera Mesh"),
+        ]
+        active_sub = sub_key if any(k == sub_key for k, _ in sub_names) else "porous_media"
+        self.title_label.setText("Multiphysics Sub-Models")
+
+        sel_box = QGroupBox("Select Multiphysics Module")
+        sel_layout = QFormLayout(sel_box)
+        mp_combo = QComboBox()
+        cur_idx = 0
+        for idx, (k, lbl) in enumerate(sub_names):
+            mp_combo.addItem(lbl, k)
+            if k == active_sub:
+                cur_idx = idx
+        mp_combo.setCurrentIndex(cur_idx)
+        mp_combo.currentIndexChanged.connect(
+            lambda _: self.show_node_properties("multiphysics", mp_combo.currentData())
+        )
+        sel_layout.addRow("Sub-Model:", mp_combo)
+        self.container_layout.addWidget(sel_box)
+
+        sub_obj = getattr(m, active_sub)
+        param_box = QGroupBox(f"Parameters: {active_sub}")
+        p_form = QFormLayout(param_box)
+
+        for f in dataclasses.fields(sub_obj):
+            val = getattr(sub_obj, f.name)
+            if isinstance(val, bool):
+                chk = QCheckBox("Enabled")
+                chk.setChecked(val)
+                chk.toggled.connect(
+                    lambda v, fn=f.name: self._apply_attr(sub_obj, fn, bool(v), f"Toggle {active_sub}.{fn}")
+                )
+                p_form.addRow(f"{f.name}:", chk)
+            elif isinstance(val, int):
+                isp = QSpinBox()
+                isp.setRange(0, 10_000_000)
+                isp.setValue(val)
+                isp.valueChanged.connect(
+                    lambda v, fn=f.name: self._apply_attr(sub_obj, fn, int(v), f"Set {active_sub}.{fn}")
+                )
+                p_form.addRow(f"{f.name}:", isp)
+            elif isinstance(val, float):
+                dsp = QDoubleSpinBox()
+                dsp.setDecimals(6)
+                dsp.setRange(-1e12, 1e15)
+                dsp.setValue(val)
+                dsp.valueChanged.connect(
+                    lambda v, fn=f.name: self._apply_attr(sub_obj, fn, float(v), f"Set {active_sub}.{fn}")
+                )
+                p_form.addRow(f"{f.name}:", dsp)
+            elif isinstance(val, str):
+                le = QLineEdit(val)
+                le.editingFinished.connect(
+                    lambda editor=le, fn=f.name: self._apply_attr(sub_obj, fn, editor.text(), f"Set {active_sub}.{fn}")
+                )
+                p_form.addRow(f"{f.name}:", le)
+
+        self.container_layout.addWidget(param_box)
+        self.container_layout.addStretch()
 
     def _build_solver_panel(self):
         self.title_label.setText("Study & Solvers")
@@ -489,20 +671,22 @@ class PropertyPanel(QWidget):
         for s in SolverType:
             solver_combo.addItem(s.value, s)
         solver_combo.setCurrentText(sol.solver.value)
-        solver_combo.currentIndexChanged.connect(lambda idx: setattr(sol, "solver", solver_combo.currentData()))
+        solver_combo.currentIndexChanged.connect(
+            lambda idx: self._apply_attr(sol, "solver", solver_combo.currentData(), "Set Solver")
+        )
         form.addRow("Solver:", solver_combo)
 
         iter_spin = QSpinBox()
         iter_spin.setRange(10, 100000)
         iter_spin.setValue(int(sol.end_time))
-        iter_spin.valueChanged.connect(lambda v: setattr(sol, "end_time", float(v)))
+        iter_spin.valueChanged.connect(lambda v: self._apply_attr(sol, "end_time", float(v), "Set End Time"))
         form.addRow("Iterations / End Time:", iter_spin)
 
         tol_spin = QDoubleSpinBox()
         tol_spin.setDecimals(6)
         tol_spin.setRange(1e-8, 0.1)
         tol_spin.setValue(sol.convergence_tolerance_p)
-        tol_spin.valueChanged.connect(lambda v: setattr(sol, "convergence_tolerance_p", v))
+        tol_spin.valueChanged.connect(lambda v: self._apply_attr(sol, "convergence_tolerance_p", float(v), "Set Tolerance p"))
         form.addRow("Convergence Tol (p):", tol_spin)
 
         # Parallel Decomposition (MPI)
@@ -512,7 +696,7 @@ class PropertyPanel(QWidget):
         cores_spin.setRange(1, max_cores)
         cores_spin.setValue(sol.num_processors)
         cores_spin.setSuffix(f" Cores (Max {max_cores})")
-        cores_spin.valueChanged.connect(lambda v: setattr(sol, "num_processors", v))
+        cores_spin.valueChanged.connect(lambda v: self._apply_attr(sol, "num_processors", int(v), "Set MPI Cores"))
         form.addRow("Parallel MPI Processors:", cores_spin)
 
         self.container_layout.addWidget(box)

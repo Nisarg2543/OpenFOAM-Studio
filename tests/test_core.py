@@ -17,7 +17,9 @@ from openfoam_studio.core.log_parser import OpenFOAMLogParser
 from openfoam_studio.core.mesh_builder import MeshBuilder
 from openfoam_studio.core.units import Units, UnitCategory
 from openfoam_studio.core.project_manager import ProjectManager
-from openfoam_studio.core.commands import CommandStack, ModifyBoundaryCommand, ModifyFluidCommand
+from openfoam_studio.core.commands import (
+    CommandStack, ModifyBoundaryCommand, ModifyFluidCommand, ModifyAttributeCommand
+)
 from openfoam_studio.core.docker_runner import DockerRunner
 from openfoam_studio.core.yplus_calculator import YPlusCalculator
 from openfoam_studio.core.mesh_quality import MeshQualityInspector
@@ -925,6 +927,60 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
             self.assertIn("VIEW 2: 3D AXONOMETRIC ISOMETRIC", svg_txt)
             self.assertIn("VIEW 3: XZ PLAN", svg_txt)
             self.assertIn("ISO CAE SPECIFICATION BLOCK", svg_txt)
+
+    def test_lossless_foamproj_v2_roundtrip_all_30_cases(self):
+        import dataclasses
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            for b_id, _, _ in BenchmarkSuite.BENCHMARK_LIST:
+                orig = BenchmarkSuite.create_benchmark_model(b_id)
+                orig.add_custom_csg_body("sphere")
+                orig.geometry.boundary_layers.target_yplus = 12.5
+                pfile = ProjectManager.save_project(orig, root / f"{b_id}.foamproj")
+                reloaded = ProjectManager.load_project(pfile)
+                self.assertEqual(
+                    dataclasses.asdict(reloaded),
+                    dataclasses.asdict(orig),
+                    msg=f"Lossy .foamproj round-trip on {b_id}",
+                )
+
+    def test_legacy_v1_foamproj_backward_compatibility(self):
+        import json
+        v1_payload = {
+            "schema_version": "1.0.0",
+            "case_name": "Legacy_V1_Case",
+            "geometry": {"domain_type": "venturi_nozzle", "length": 1.8, "throat_ratio": 0.42},
+            "fluid": {"name": "Water", "density": 998.2, "kinematic_viscosity": 1.0e-6},
+            "turbulence_model": "kEpsilon",
+            "solver_settings": {"solver": "simpleFoam", "num_processors": 4},
+            "boundaries": {
+                "inlet": {"name": "inlet", "btype": "velocityInlet", "velocity": [2.5, 0.0, 0.0], "pressure": 0.0}
+            },
+        }
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            fpath = Path(tmp_dir) / "legacy.foamproj"
+            fpath.write_text(json.dumps(v1_payload), encoding="utf-8")
+            loaded = ProjectManager.load_project(fpath)
+            self.assertEqual(loaded.case_name, "Legacy_V1_Case")
+            self.assertAlmostEqual(loaded.geometry.throat_ratio, 0.42)
+            self.assertEqual(loaded.solver_settings.num_processors, 4)
+            self.assertAlmostEqual(loaded.boundaries["inlet"].temperature, 300.0)
+
+    def test_modify_attribute_command_undo_redo(self):
+        model = CaseModel()
+        stack = CommandStack()
+        stack.execute(ModifyAttributeCommand(model.mrf_rotation, "rpm", 2400.0, "Set RPM"))
+        stack.execute(ModifyAttributeCommand(model.boundaries["inlet"], "temperature", 450.0, "Set Inlet T"))
+        self.assertAlmostEqual(model.mrf_rotation.rpm, 2400.0)
+        self.assertAlmostEqual(model.boundaries["inlet"].temperature, 450.0)
+
+        stack.undo()
+        self.assertAlmostEqual(model.boundaries["inlet"].temperature, 300.0)
+        stack.undo()
+        self.assertAlmostEqual(model.mrf_rotation.rpm, 1200.0)
+
+        stack.redo()
+        self.assertAlmostEqual(model.mrf_rotation.rpm, 2400.0)
 
 
 if __name__ == "__main__":

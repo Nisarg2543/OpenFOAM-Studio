@@ -117,3 +117,24 @@ class ModifyFluidCommand(Command):
     @property
     def description(self) -> str:
         return "Edit Fluid Properties"
+
+
+class ModifyAttributeCommand(Command):
+    """Generic reversible command for editing any attribute on a CaseModel sub-object."""
+
+    def __init__(self, target_obj: Any, attr_name: str, new_value: Any, label: str = ""):
+        self.target_obj = target_obj
+        self.attr_name = attr_name
+        self.old_value = deepcopy(getattr(target_obj, attr_name))
+        self.new_value = deepcopy(new_value)
+        self._label = label or f"Set {attr_name}"
+
+    def execute(self) -> None:
+        setattr(self.target_obj, self.attr_name, deepcopy(self.new_value))
+
+    def undo(self) -> None:
+        setattr(self.target_obj, self.attr_name, deepcopy(self.old_value))
+
+    @property
+    def description(self) -> str:
+        return self._label

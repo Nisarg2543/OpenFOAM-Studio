@@ -672,6 +672,18 @@ class MainWindow(QMainWindow):
         self.property_panel.show_node_properties(category, key)
         if category == "boundary":
             self.viewport.highlight_patch(key)
+        elif category == "results":
+            res_mode_map = {
+                "velocity": 2,
+                "pressure": 3,
+                "streamlines": 4,
+                "q_criterion": 14,
+                "oil_flow": 23,
+                "adjoint": 25,
+                "pod_mode": 26,
+            }
+            if key in res_mode_map:
+                self.viewport.mode_combo.setCurrentIndex(res_mode_map[key])
 
     def _on_viewport_patch_picked(self, patch_name: str):
         """Open boundary condition properties when a patch is picked in the 3D Viewport."""
@@ -681,13 +693,6 @@ class MainWindow(QMainWindow):
             if item:
                 self.model_tree.tree.setCurrentItem(item)
             self.status_bar.showMessage(f"Picked 3D Boundary Patch: {patch_name}")
-        elif category == "results":
-            if key == "velocity":
-                self.viewport.mode_combo.setCurrentIndex(2)
-            elif key == "pressure":
-                self.viewport.mode_combo.setCurrentIndex(3)
-            elif key == "streamlines":
-                self.viewport.mode_combo.setCurrentIndex(4)
 
     def _sync_case_combo_to_model(self):
         """Sync the toolbar Study Case dropdown to the active domain_type without triggering a reload."""
@@ -753,12 +758,18 @@ class MainWindow(QMainWindow):
         if cmd:
             self.console.append(f"[Undo] {cmd.description}")
             self._on_model_modified()
+            self.property_panel.show_node_properties(
+                self.property_panel.active_category, self.property_panel.active_key
+            )
 
     def action_redo(self):
         cmd = self.command_stack.redo()
         if cmd:
             self.console.append(f"[Redo] {cmd.description}")
             self._on_model_modified()
+            self.property_panel.show_node_properties(
+                self.property_panel.active_category, self.property_panel.active_key
+            )
 
     def action_new_case(self):
         """Create a fresh default case."""
@@ -1350,10 +1361,12 @@ class MainWindow(QMainWindow):
         self.status_bar.showMessage(f"y+ Calculator: First cell height Δy = {res.first_cell_height_mm:.4f} mm for y+ = {self.case_model.geometry.boundary_layers.target_yplus}")
 
     def action_open_blockmesh_studio(self):
-        """Open interactive 3D blockMesh resolution and cell grading tuner."""
-        dlg = BlockMeshStudioDialog(self.case_model, self)
-        dlg.grading_applied.connect(self._on_model_modified)
-        dlg.exec()
+        """Open docked Mesh & Grading Configuration in Settings (zero floating popups)."""
+        self.prop_dock.setFloating(False)
+        self.prop_dock.show()
+        self.property_panel.show_node_properties("mesh", "config")
+        self.viewport.mode_combo.setCurrentIndex(1)  # Mesh Surface + Wireframe
+        self.status_bar.showMessage("Opened docked Mesh & blockMesh Grading Studio in Settings.")
 
     def action_mesh_quality_diagnostics(self):
         """Analyze mesh cells and display diagnostic summary in the docked Monitor & Diagnostics panel."""
@@ -1380,10 +1393,11 @@ class MainWindow(QMainWindow):
         self.status_bar.showMessage(f"Mesh Quality: {report.overall_quality_rating} ({report.total_cells} elements, {report.inverted_cells_count} inverted)")
 
     def action_open_snappy_refinement(self):
-        """Open the interactive 3D Wake Refinement Box Editor for snappyHexMesh."""
-        dlg = SnappyRefinementDialog(self.case_model, self)
-        dlg.refinement_applied.connect(self._on_model_modified)
-        dlg.exec()
+        """Open docked snappyHexMesh Wake Refinement Box controls in Settings (zero floating popups)."""
+        self.prop_dock.setFloating(False)
+        self.prop_dock.show()
+        self.property_panel.show_node_properties("mesh", "refinement")
+        self.status_bar.showMessage("Opened docked snappyHexMesh Wake Refinement controls in Settings.")
 
     def action_open_compressible_calculator(self):
         """Evaluate high-speed compressible aerodynamics state in the docked Monitor & Diagnostics panel."""

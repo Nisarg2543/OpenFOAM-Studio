@@ -347,6 +347,43 @@ class TestGUIWidgets(unittest.TestCase):
         self.app.sendPostedEvents()
         self.app.processEvents()
 
+    def test_phase15_docked_mesh_multiphysics_results_and_undo_gui(self):
+        win = MainWindow()
+        # Docked Mesh & Snappy controls (zero floating popups)
+        win.action_open_blockmesh_studio()
+        self.assertEqual(win.property_panel.active_category, "mesh")
+        self.assertEqual(win.viewport.mode_combo.currentIndex(), 1)
+        win.action_open_snappy_refinement()
+        self.assertEqual(win.property_panel.active_category, "mesh")
+
+        # Docked Multiphysics Sub-Model Inspector across modules
+        for mp_key in ("porous_media", "mhd", "cavitation", "fsi"):
+            win.property_panel.show_node_properties("multiphysics", mp_key)
+            self.assertEqual(win.property_panel.active_key, mp_key)
+
+        # Fixed Model Builder Results tree navigation
+        win._on_tree_selected("results", "q_criterion")
+        self.assertEqual(win.viewport.mode_combo.currentIndex(), 14)
+        win._on_tree_selected("results", "pod_mode")
+        self.assertEqual(win.viewport.mode_combo.currentIndex(), 26)
+
+        # Universal Undo / Redo via PropertyPanel
+        orig_len = win.case_model.geometry.length
+        win.property_panel._update_geom("length", 4.25)
+        self.assertAlmostEqual(win.case_model.geometry.length, 4.25)
+        self.assertTrue(win.act_undo.isEnabled())
+        win.action_undo()
+        self.assertAlmostEqual(win.case_model.geometry.length, orig_len)
+        self.assertTrue(win.act_redo.isEnabled())
+        win.action_redo()
+        self.assertAlmostEqual(win.case_model.geometry.length, 4.25)
+
+        win.close()
+        win.deleteLater()
+        del win
+        self.app.sendPostedEvents()
+        self.app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

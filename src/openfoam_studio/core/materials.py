@@ -443,13 +443,11 @@ class MaterialLibrary:
 
         if spec.category == "Solid":
             # Apply structural & CHT solid properties without zeroing fluid viscosity
+            model.cht_multiregion.solid_conductivity_k = spec.thermal_conductivity_k
             model.cht_multiregion.solid_thermal_k = spec.thermal_conductivity_k
-            model.cht_multiregion.solid_rho = spec.density_kg_m3
-            model.cht_multiregion.solid_cp = spec.specific_heat_cp
             if spec.youngs_modulus_pa > 0.0:
-                model.fsi.solid_youngs_modulus_pa = spec.youngs_modulus_pa
-                model.fsi.solid_density_rho_s = spec.density_kg_m3
-                model.fsi.poisson_ratio_nu = spec.poisson_ratio
+                model.fsi.youngs_modulus_pa = spec.youngs_modulus_pa
+                model.fsi.solid_density_kg_m3 = spec.density_kg_m3
         else:
             model.fluid.name = spec.name
             model.fluid.density = spec.density_kg_m3

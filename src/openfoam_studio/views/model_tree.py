@@ -98,6 +98,34 @@ class ModelTreeWidget(QWidget):
         turb_node = QTreeWidgetItem(root, [f"🌪️ Turbulence ({model.turbulence_model.value})"])
         turb_node.setData(0, Qt.UserRole, ("turbulence", "model"))
 
+        # 4b. Multiphysics & Sub-Models (Folder)
+        mp_folder = QTreeWidgetItem(root, ["⚡ Multiphysics & Sub-Models"])
+        mp_folder.setData(0, Qt.UserRole, ("multiphysics", "overview"))
+        mp_catalog = [
+            ("multiphase", "VOF Multiphase (interFoam)", model.solver_settings.solver.value == "interFoam"),
+            ("porous_media", "Porous Media (Darcy-Forchheimer)", model.porous_media.enabled),
+            ("mrf_rotation", "MRF Rotating Impeller", model.mrf_rotation.enabled),
+            ("lagrangian_cloud", "Lagrangian Particle Cloud", model.lagrangian_cloud.enabled),
+            ("cavitation", "Schnerr-Sauer Cavitation", model.cavitation.enabled),
+            ("acoustics", "Curle Aeroacoustics", model.acoustics.enabled),
+            ("dynamic_mesh", "Dynamic Oscillating Mesh", model.dynamic_mesh.enabled),
+            ("combustion", "Premixed Flameholder Combustion", model.combustion.enabled),
+            ("mhd", "MHD Hartmann Liquid Metal", model.mhd.enabled),
+            ("radiation", "P1 Thermal Radiation", model.radiation.enabled),
+            ("non_newtonian", "Bird-Carreau Non-Newtonian", model.non_newtonian.enabled),
+            ("actuator_disk", "Wind Turbine Actuator Disk", model.actuator_disk.enabled),
+            ("cht_multiregion", "Multi-Region CHT Solid", model.cht_multiregion.enabled),
+            ("fsi", "FSI Elastic Cantilever Flap", model.fsi.enabled),
+            ("species_transport", "Passive Scalar Plume (0/s)", model.species_transport.enabled),
+            ("overset_mesh", "Overset Chimera Mesh", model.overset_mesh.enabled),
+        ]
+        for mp_key, mp_label, is_active in mp_catalog:
+            status_tag = "[ON] " if is_active else ""
+            mp_item = QTreeWidgetItem(mp_folder, [f"{status_tag}{mp_label}"])
+            mp_item.setData(0, Qt.UserRole, ("multiphysics", mp_key))
+            if is_active:
+                mp_item.setForeground(0, QBrush(QColor("#00E676")))
+
         # 5. Boundary Conditions (Folder)
         bcs_folder = QTreeWidgetItem(root, ["🏷️ Boundary Conditions"])
         bcs_folder.setData(0, Qt.UserRole, ("boundaries", "folder"))
@@ -130,12 +158,17 @@ class ModelTreeWidget(QWidget):
         # 7. Post-Processing & Results
         results_node = QTreeWidgetItem(root, ["📊 Results"])
         results_node.setData(0, Qt.UserRole, ("results", "overview"))
-        res_u = QTreeWidgetItem(results_node, ["Velocity Contours (U)"])
-        res_u.setData(0, Qt.UserRole, ("results", "velocity"))
-        res_p = QTreeWidgetItem(results_node, ["Pressure Contours (p)"])
-        res_p.setData(0, Qt.UserRole, ("results", "pressure"))
-        res_stream = QTreeWidgetItem(results_node, ["Streamlines"])
-        res_stream.setData(0, Qt.UserRole, ("results", "streamlines"))
+        for res_label, res_key in [
+            ("Velocity Contours (U)", "velocity"),
+            ("Pressure Contours (p)", "pressure"),
+            ("3D Streamlines", "streamlines"),
+            ("Vortex Cores (Q-Criterion)", "q_criterion"),
+            ("Surface Oil-Flow & Skin Friction", "oil_flow"),
+            ("Adjoint Shape Sensitivity (dJ/dn)", "adjoint"),
+            ("POD Coherent Mode 1", "pod_mode"),
+        ]:
+            r_item = QTreeWidgetItem(results_node, [res_label])
+            r_item.setData(0, Qt.UserRole, ("results", res_key))
         results_node.setExpanded(True)
 
     def select_boundary_item(self, patch_name: str):
