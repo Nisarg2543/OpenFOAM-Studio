@@ -46,6 +46,9 @@ from openfoam_studio.core.html_report_exporter import HTMLReportExporter
 from openfoam_studio.core.field_calculator import FieldExpressionCalculator
 from openfoam_studio.core.adjoint_optimizer import AdjointSensitivityEngine
 from openfoam_studio.core.macro_recorder import PythonMacroExporter
+from openfoam_studio.core.rom_pod_dmd import ReducedOrderModelEngine
+from openfoam_studio.core.spectral_fft import SpectralFFTAnalyzer
+from openfoam_studio.core.quad_storyboard import QuadStoryboardExporter
 import openfoam_studio
 
 
@@ -875,6 +878,53 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
             self.assertEqual(rebuilt.geometry.domain_type, "naca_airfoil")
             self.assertEqual(len(rebuilt.geometry.custom_bodies), 1)
             self.assertAlmostEqual(rebuilt.geometry.airfoil_aoa_deg, model.geometry.airfoil_aoa_deg)
+
+    def test_pod_and_exact_dmd_modal_decomposition(self):
+        import pyvista as pv
+        model = BenchmarkSuite.create_benchmark_model("cylinder_crossflow")
+        xx, yy, zz = np.meshgrid(
+            np.linspace(0, model.geometry.length, 18),
+            np.linspace(0, model.geometry.height, 12),
+            np.linspace(0, model.geometry.depth, 3),
+            indexing="ij",
+        )
+        grid = pv.StructuredGrid(xx, yy, zz)
+        grid["Velocity [m/s]"] = np.full(grid.n_points, 1.5)
+        rep = ReducedOrderModelEngine.run_pod_dmd_analysis(grid, model, n_snapshots=24, truncation_rank=4)
+        self.assertEqual(rep.snapshot_count, 24)
+        self.assertGreater(rep.rank_energy_captured_pct, 95.0)
+        self.assertLess(rep.rom_rel_l2_error_pct, 5.0)
+        self.assertIn(ReducedOrderModelEngine.ARRAY_POD_MODE_1, grid.point_data)
+        self.assertGreater(rep.dominant_strouhal, 0.12)
+        self.assertLess(rep.dominant_strouhal, 0.25)
+
+    def test_spectral_fft_psd_and_strouhal_analyzer(self):
+        model = BenchmarkSuite.create_benchmark_model("acoustic_cavity_curle")
+        rep = SpectralFFTAnalyzer.analyze_case_spectrum(model)
+        self.assertEqual(rep.sample_count, 512)
+        self.assertGreater(rep.dominant_freq_hz, 1.0)
+        self.assertGreater(rep.strouhal_number, 0.12)
+        self.assertGreater(rep.oaspl_db, 30.0)
+        self.assertGreaterEqual(len(rep.peaks), 2)
+
+        # Verify exact frequency recovery on a known 12.5 Hz recorded time series
+        t_rec = np.arange(256) * 0.005  # fs = 200 Hz, df = 0.78125 Hz
+        cl_rec = 0.4 * np.sin(2.0 * np.pi * 12.5 * t_rec)
+        rep_custom = SpectralFFTAnalyzer.analyze_case_spectrum(model, t_rec, cl_rec)
+        self.assertAlmostEqual(rep_custom.dominant_freq_hz, 12.5, delta=0.8)
+
+    def test_quad_orthographic_storyboard_svg_export(self):
+        import xml.etree.ElementTree as ET
+        model = BenchmarkSuite.create_benchmark_model("ahmed_body_aero")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            svg_path = QuadStoryboardExporter.export_quad_svg(model, Path(tmp_dir) / "quad.svg")
+            self.assertTrue(svg_path.exists())
+            svg_txt = svg_path.read_text(encoding="utf-8")
+            ET.fromstring(svg_txt)  # Must be well-formed XML/SVG
+            self.assertIn("VIEW 1: XY FRONT ELEVATION", svg_txt)
+            self.assertIn("VIEW 2: 3D AXONOMETRIC ISOMETRIC", svg_txt)
+            self.assertIn("VIEW 3: XZ PLAN", svg_txt)
+            self.assertIn("ISO CAE SPECIFICATION BLOCK", svg_txt)
 
 
 if __name__ == "__main__":

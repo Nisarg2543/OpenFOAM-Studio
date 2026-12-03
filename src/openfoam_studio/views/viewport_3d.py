@@ -16,6 +16,7 @@ from openfoam_studio.core.mesh_quality import MeshQualityInspector
 from openfoam_studio.core.post_processor import PostProcessingEngine
 from openfoam_studio.core.field_calculator import FieldExpressionCalculator
 from openfoam_studio.core.adjoint_optimizer import AdjointSensitivityEngine
+from openfoam_studio.core.rom_pod_dmd import ReducedOrderModelEngine
 from openfoam_studio.models.case_model import CaseModel
 
 
@@ -79,6 +80,7 @@ class Viewport3D(QWidget):
             "ParaView+ Surface Oil-Flow & Skin-Friction Streaklines",
             "ParaView+ Custom Field Expression Slice",
             "ParaView+ 3D Adjoint Shape Sensitivity Map (dJ/dn)",
+            "ParaView+ 3D Coherent POD Mode 1 Iso-Structures",
         ])
         self.mode_combo.currentIndexChanged.connect(self._on_display_mode_changed)
         toolbar_top.addWidget(self.mode_combo)
@@ -512,6 +514,9 @@ class Viewport3D(QWidget):
 
         elif index == 25:  # ParaView+ 3D Adjoint Shape Sensitivity Map (dJ/dn)
             self._display_adjoint_sensitivity_surface()
+
+        elif index == 26:  # ParaView+ 3D Coherent POD Mode 1 Iso-Structures
+            self._display_pod_coherent_mode()
 
         if index >= 2 and index != 22:
             if hasattr(self, "chk_overlay_streamlines") and self.chk_overlay_streamlines.isChecked() and index != 4:
@@ -1354,6 +1359,40 @@ class Viewport3D(QWidget):
             opacity=0.45,
             show_scalar_bar=False,
         )
+        self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
+
+    def _display_pod_coherent_mode(self):
+        """Render 3D Proper Orthogonal Decomposition (POD) Mode 1 coherent wavepackets."""
+        if not self.current_model or not self.domain_mesh:
+            return
+        vol = self._build_3d_solution_volume()
+        ReducedOrderModelEngine.run_pod_dmd_analysis(vol, self.current_model, n_snapshots=24, truncation_rank=4)
+        cmap = self._resolve_colormap("coolwarm")
+
+        origin, normal = self._get_cut_origin_and_normal()
+        sliced = vol.slice(normal=normal, origin=origin)
+        self.plotter.add_mesh(
+            sliced,
+            scalars=ReducedOrderModelEngine.ARRAY_POD_MODE_1,
+            cmap=cmap,
+            clim=[-1.0, 1.0],
+            opacity=0.62,
+            show_scalar_bar=True,
+            scalar_bar_args={"title": "POD Spatial Mode 1 [-1, +1]"},
+        )
+
+        iso = vol.contour(isosurfaces=[-0.55, 0.55], scalars=ReducedOrderModelEngine.ARRAY_POD_MODE_1)
+        if iso.n_points > 0:
+            self.plotter.add_mesh(
+                iso,
+                scalars=ReducedOrderModelEngine.ARRAY_POD_MODE_1,
+                cmap=cmap,
+                clim=[-1.0, 1.0],
+                opacity=0.88,
+                show_scalar_bar=False,
+            )
+        if "obstacle" in self.patch_meshes:
+            self.plotter.add_mesh(self.patch_meshes["obstacle"], color="#FFD54F", opacity=0.90)
         self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
 
     def _display_mesh_quality(self, metric: str = "AspectRatio"):

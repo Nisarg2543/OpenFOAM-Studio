@@ -326,6 +326,27 @@ class TestGUIWidgets(unittest.TestCase):
         self.app.sendPostedEvents()
         self.app.processEvents()
 
+    def test_phase14_pod_dmd_fft_and_quad_gui(self):
+        win = MainWindow()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            win.case_output_dir = Path(tmp_dir)
+            win.action_run_pod_dmd_rom()
+            self.assertEqual(win.viewport.mode_combo.currentIndex(), 26)
+            self.assertIn("Snapshot POD & Exact DMD Modal Analysis", win.diagnostics_view.toPlainText())
+
+            win.action_run_spectral_fft()
+            self.assertIn("Hanning-FFT Spectral Analyzer", win.diagnostics_view.toPlainText())
+
+            win.action_export_quad_storyboard()
+            self.assertIn("4-View Orthographic & Isometric Engineering Quad-Sheet Exported", win.diagnostics_view.toPlainText())
+            svgs = list(Path(tmp_dir).glob("*_Quad_Blueprint.svg"))
+            self.assertEqual(len(svgs), 1)
+        win.close()
+        win.deleteLater()
+        del win
+        self.app.sendPostedEvents()
+        self.app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

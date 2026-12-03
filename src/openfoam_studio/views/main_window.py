@@ -49,6 +49,9 @@ from openfoam_studio.core.probes import ProbeExtractor
 from openfoam_studio.core.field_calculator import FieldExpressionCalculator
 from openfoam_studio.core.adjoint_optimizer import AdjointSensitivityEngine
 from openfoam_studio.core.macro_recorder import PythonMacroExporter
+from openfoam_studio.core.rom_pod_dmd import ReducedOrderModelEngine
+from openfoam_studio.core.spectral_fft import SpectralFFTAnalyzer
+from openfoam_studio.core.quad_storyboard import QuadStoryboardExporter
 
 
 class MainWindow(QMainWindow):
@@ -300,6 +303,22 @@ class MainWindow(QMainWindow):
         diag_toolbar2.addStretch()
         diag_layout.addLayout(diag_toolbar2)
 
+        diag_toolbar3 = QHBoxLayout()
+        btn_diag_rom = QPushButton("POD & Exact DMD Modal ROM")
+        btn_diag_rom.clicked.connect(self.action_run_pod_dmd_rom)
+        diag_toolbar3.addWidget(btn_diag_rom)
+
+        btn_diag_fft = QPushButton("Unsteady FFT & Strouhal PSD")
+        btn_diag_fft.clicked.connect(self.action_run_spectral_fft)
+        diag_toolbar3.addWidget(btn_diag_fft)
+
+        btn_diag_quad = QPushButton("Export 4-View Quad Sheet (.svg)")
+        btn_diag_quad.clicked.connect(self.action_export_quad_storyboard)
+        diag_toolbar3.addWidget(btn_diag_quad)
+
+        diag_toolbar3.addStretch()
+        diag_layout.addLayout(diag_toolbar3)
+
         self.diagnostics_view = QTextEdit()
         self.diagnostics_view.setReadOnly(True)
         self.diagnostics_view.setStyleSheet(
@@ -383,6 +402,11 @@ class MainWindow(QMainWindow):
         act_export_macro.setShortcut("Ctrl+Shift+M")
         act_export_macro.triggered.connect(self.action_export_python_macro)
         file_menu.addAction(act_export_macro)
+
+        act_export_quad = QAction("Export 4-View Orthographic &Quad-Sheet Blueprint (.svg)...", self)
+        act_export_quad.setShortcut("Ctrl+Shift+Q")
+        act_export_quad.triggered.connect(self.action_export_quad_storyboard)
+        file_menu.addAction(act_export_quad)
 
         file_menu.addSeparator()
 
@@ -509,6 +533,16 @@ class MainWindow(QMainWindow):
         act_adj.setShortcut("Ctrl+Shift+A")
         act_adj.triggered.connect(self.action_run_adjoint_sensitivity)
         solver_menu.addAction(act_adj)
+
+        act_rom = QAction("Run &POD & Exact DMD Modal Decomposition (ROM)...", self)
+        act_rom.setShortcut("Ctrl+Shift+D")
+        act_rom.triggered.connect(self.action_run_pod_dmd_rom)
+        solver_menu.addAction(act_rom)
+
+        act_fft = QAction("Run Unsteady &FFT Power Spectral Density & Strouhal Analyzer...", self)
+        act_fft.setShortcut("Ctrl+Shift+F")
+        act_fft.triggered.connect(self.action_run_spectral_fft)
+        solver_menu.addAction(act_fft)
 
         wiz_menu = solver_menu.addMenu("Guided Multiphysics Setup &Wizards")
         act_autotune = QAction("Auto-Tune Active Study (y+, Turbulence & CFL)...", self)
@@ -1195,6 +1229,81 @@ class MainWindow(QMainWindow):
         )
         self._show_docked_diagnostics(html)
         self.status_bar.showMessage(f"Exported reproducible Python macro: {macro_path.name}")
+
+    def action_run_pod_dmd_rom(self):
+        """Execute 24-snapshot Proper Orthogonal Decomposition (POD) & Exact DMD modal analysis."""
+        vol = self.viewport._build_3d_solution_volume()
+        rep = ReducedOrderModelEngine.run_pod_dmd_analysis(vol, self.case_model, n_snapshots=24, truncation_rank=4)
+        self.viewport.mode_combo.setCurrentIndex(26)
+
+        pod_rows = "".join(
+            f"• <b>POD Mode #{m.mode_index}:</b> &sigma;<sub>{m.mode_index}</sub> = {m.singular_value:.3f}, "
+            f"Kinetic Energy Share = <span style='color:#00E5FF;'><b>{m.energy_share_pct:.2f}%</b></span> "
+            f"(Cumulative = <b>{m.cumulative_energy_pct:.2f}%</b>)<br>"
+            for m in rep.pod_modes
+        )
+        dmd_rows = "".join(
+            f"• <b>DMD Mode #{d.mode_index}:</b> f = <b>{d.frequency_hz:.2f} Hz</b> "
+            f"(St = <span style='color:#FFD54F;'><b>{d.strouhal_number:.3f}</b></span>), "
+            f"|&lambda;| = {d.eigenvalue_mag:.4f}, &sigma;<sub>growth</sub> = {d.growth_rate_1s:+.3f} s⁻¹ "
+            f"&mdash; <i>{d.stability_label}</i><br>"
+            for d in rep.dmd_modes
+        )
+        html = (
+            f"<b>Reduced-Order Modeling (ROM): Snapshot POD &amp; Exact DMD Modal Analysis</b><br>"
+            f"• <b>Case:</b> {rep.case_name} &nbsp;|&nbsp; <b>Ensemble:</b> {rep.snapshot_count} Snapshots &nbsp;|&nbsp; "
+            f"<b>Truncation Rank (r = {rep.rank_r}):</b> <span style='color:#00E676;'><b>{rep.rank_energy_captured_pct:.2f}% TKE Captured</b></span> "
+            f"(L₂ Reconstruction Error = {rep.rom_rel_l2_error_pct:.3f}%)<br>"
+            f"• <b>Dominant DMD Shedding Frequency:</b> <b>{rep.dominant_dmd_freq_hz:.2f} Hz</b> "
+            f"(Strouhal St = <b>{rep.dominant_strouhal:.3f}</b>)<br><br>"
+            f"<b>Proper Orthogonal Decomposition (POD) Singular-Value Energy Spectrum:</b><br>{pod_rows}<br>"
+            f"<b>Exact Dynamic Mode Decomposition (Tu et al., 2014) Eigenmodes:</b><br>{dmd_rows}"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(
+            f"POD/DMD ROM: Rank-{rep.rank_r} captures {rep.rank_energy_captured_pct:.2f}% energy, St = {rep.dominant_strouhal:.3f}"
+        )
+
+    def action_run_spectral_fft(self):
+        """Run Hanning-windowed FFT Power Spectral Density (PSD), Strouhal & Curle OASPL analysis."""
+        t_hist = getattr(self.force_plot, "time_history", None)
+        cl_hist = getattr(self.force_plot, "cl_history", None)
+        rep = SpectralFFTAnalyzer.analyze_case_spectrum(self.case_model, t_hist, cl_hist)
+
+        pk_rows = "".join(
+            f"• <b>{p.harmonic_label}:</b> f = <span style='color:#00E5FF;'><b>{p.frequency_hz:.2f} Hz</b></span>, "
+            f"St = <b>{p.strouhal_number:.3f}</b>, PSD = {p.psd_amplitude:.3e} Hz⁻¹, "
+            f"Tone SPL = <span style='color:#FFD54F;'><b>{p.spl_db:.1f} dB</b></span><br>"
+            for p in rep.peaks
+        )
+        html = (
+            f"<b>Unsteady Aerodynamic &amp; Aeroacoustic Hanning-FFT Spectral Analyzer</b><br>"
+            f"• <b>Case:</b> {rep.case_name} &nbsp;|&nbsp; <b>Samples:</b> {rep.sample_count} "
+            f"(f<sub>s</sub> = {rep.sampling_rate_hz:.1f} Hz, &Delta;f = {rep.freq_resolution_hz:.3f} Hz)<br>"
+            f"• <b>Fundamental Shedding Peak:</b> <span style='color:#00E676;'><b>f₁ = {rep.dominant_freq_hz:.2f} Hz "
+            f"(Strouhal St = {rep.strouhal_number:.3f})</b></span><br>"
+            f"• <b>RMS Lift Fluctuation (C<sub>L,rms</sub>):</b> {rep.cl_rms:.4f} &nbsp;|&nbsp; "
+            f"<b>Far-Field Overall SPL (r = 1 m):</b> <span style='color:#FFD54F;'><b>{rep.oaspl_db:.1f} dB re 20 &mu;Pa</b></span><br><br>"
+            f"<b>Detected Narrowband Harmonic Peaks:</b><br>{pk_rows}"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(
+            f"FFT Spectral Analysis: f1 = {rep.dominant_freq_hz:.2f} Hz (St = {rep.strouhal_number:.3f}, OASPL = {rep.oaspl_db:.1f} dB)"
+        )
+
+    def action_export_quad_storyboard(self):
+        """Export a 4-View Orthographic & Isometric Engineering Quad-Sheet Blueprint (.svg)."""
+        self.case_output_dir.mkdir(parents=True, exist_ok=True)
+        svg_path = self.case_output_dir / f"{self.case_model.case_name}_Quad_Blueprint.svg"
+        QuadStoryboardExporter.export_quad_svg(self.case_model, svg_path)
+        html = (
+            f"<b>4-View Orthographic &amp; Isometric Engineering Quad-Sheet Exported</b><br>"
+            f"• <b>Saved Vector Blueprint (.svg):</b> <code>{svg_path}</code><br>"
+            f"• <b>Included Projections:</b> (1) XY Front Elevation &amp; Streamlines, "
+            f"(2) 3D 30-Deg Axonometric Isometric Wireframe, (3) XZ Plan View, and (4) YZ Side View + ISO CAE Specification Block."
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(f"Exported 4-View Engineering Quad-Sheet: {svg_path.name}")
 
     def action_build_mesh(self):
         """Run Gmsh to generate 3D mesh file."""

@@ -39,6 +39,10 @@
   - **AST-Sandboxed Custom Field Expression Calculator (`field_calculator.py`)**: Evaluate arbitrary algebraic field expressions (`0.5*rho*U^2 + p`, `tau_w / (0.5*rho*U_inf^2)`, etc.) directly on the 3D volume grid (`Ctrl+Shift+E`).
   - **Continuous Adjoint Shape & Topology Sensitivity (`adjoint_optimizer.py`)**: Computes 3D surface normal shape sensitivities $\partial J/\partial n$ and topological dead-zone maps alongside syntax-validated `system/optimisationDict` files (`Ctrl+Shift+A`).
   - **Reproducible Python CAE Macro Exporter (`macro_recorder.py`)**: Exports any interactive Studio setup into a standalone executable `.py` automation script (`Ctrl+Shift+M`).
+- **Modal Reduced-Order Modeling (POD/DMD), Spectral FFT & 4-View Blueprints**:
+  - **Snapshot POD & Exact DMD Modal Engine (`rom_pod_dmd.py`)**: Extracts spatial POD modes, kinetic-energy spectra, and Tu et al. (2014) Exact DMD eigenvalues/Strouhal frequencies (`Ctrl+Shift+D`, 3D Filter #27).
+  - **Hanning-Windowed FFT & Curle OASPL Analyzer (`spectral_fft.py`)**: Computes narrowband PSD harmonics, vortex-shedding Strouhal peaks, and far-field SPL (`Ctrl+Shift+F`).
+  - **4-View Orthographic & Isometric Quad-Sheet Exporter (`quad_storyboard.py`)**: Generates vector `.svg` technical blueprints with XY, XZ, YZ, and 30° isometric projections + ISO CAE specification block (`Ctrl+Shift+Q`).
 
 ---
 
