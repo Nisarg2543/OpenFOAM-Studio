@@ -43,6 +43,9 @@ from openfoam_studio.core.async_worker import AsyncWorkerManager
 from openfoam_studio.core.engineering_guide import EngineeringReferenceGuide
 from openfoam_studio.core.uncertainty_quantification import UncertaintyQuantificationEngine
 from openfoam_studio.core.html_report_exporter import HTMLReportExporter
+from openfoam_studio.core.field_calculator import FieldExpressionCalculator
+from openfoam_studio.core.adjoint_optimizer import AdjointSensitivityEngine
+from openfoam_studio.core.macro_recorder import PythonMacroExporter
 import openfoam_studio
 
 
@@ -807,6 +810,71 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
             self.assertIn("<!DOCTYPE html>", content)
             self.assertEqual(content.count("<svg "), 3)
             self.assertIn("First-Order Sobol Variance Indices", content)
+
+    def test_ast_field_expression_calculator_and_sandbox(self):
+        import pyvista as pv
+        model = BenchmarkSuite.create_benchmark_model("venturi_nozzle_flow")
+        nx, ny, nz = 10, 8, 3
+        xx, yy, zz = np.meshgrid(np.linspace(0, 1, nx), np.linspace(0, 0.4, ny), np.linspace(0, 0.1, nz), indexing="ij")
+        grid = pv.StructuredGrid(xx, yy, zz)
+        grid["Velocity [m/s]"] = np.full(grid.n_points, 4.0)
+        grid["Pressure [Pa]"] = np.full(grid.n_points, 50.0)
+        grid["Vorticity [1/s]"] = np.full(grid.n_points, 12.0)
+        grid["Temperature [K]"] = np.full(grid.n_points, 320.0)
+
+        res = FieldExpressionCalculator.evaluate_on_grid(grid, model, "0.5 * rho * U^2 + p")
+        expected = 0.5 * model.fluid.density * 16.0 + 50.0
+        self.assertAlmostEqual(res.mean_value, expected, places=4)
+
+        for preset_expr in FieldExpressionCalculator.PRESET_EXPRESSIONS.values():
+            pres = FieldExpressionCalculator.evaluate_on_grid(grid, model, preset_expr)
+            self.assertEqual(pres.n_points, grid.n_points)
+
+        for unsafe_expr in ("__import__('os').system('ls')", "U.__class__", "[i for i in U]", "nonexistent_var * 2"):
+            with self.assertRaises(ValueError):
+                FieldExpressionCalculator.evaluate_on_grid(grid, model, unsafe_expr)
+
+    def test_continuous_adjoint_sensitivity_and_optimisation_dict(self):
+        import pyvista as pv
+        model = BenchmarkSuite.create_benchmark_model("cylinder_crossflow")
+        _, patches = MeshBuilder.build_channel_with_obstacle(model.geometry)
+        xx, yy, zz = np.meshgrid(
+            np.linspace(0, model.geometry.length, 16),
+            np.linspace(0, model.geometry.height, 10),
+            np.linspace(0, model.geometry.depth, 4),
+            indexing="ij",
+        )
+        grid = pv.StructuredGrid(xx, yy, zz)
+        grid["Velocity [m/s]"] = np.linspace(0.5, 2.5, grid.n_points)
+        grid["Pressure [Pa]"] = np.linspace(25.0, -10.0, grid.n_points)
+        grid["Vorticity [1/s]"] = np.full(grid.n_points, 18.0)
+        grid["Temperature [K]"] = np.full(grid.n_points, 300.0)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            rep = AdjointSensitivityEngine.run_adjoint_analysis(grid, patches, model, Path(tmp_dir))
+            self.assertGreater(rep.predicted_improvement_pct, 5.0)
+            self.assertGreater(len(rep.patch_summaries), 0)
+            opt_path = Path(rep.optimisation_dict_path)
+            self.assertTrue(opt_path.exists())
+            val = OpenFOAMDictValidator.validate_text(opt_path.read_text(encoding="utf-8"), "system/optimisationDict")
+            self.assertTrue(val.is_valid, msg=f"optimisationDict issues: {val.issues}")
+            self.assertEqual(val.warning_count, 0, msg=f"optimisationDict warnings: {val.issues}")
+
+    def test_reproducible_python_macro_exporter(self):
+        import ast
+        model = BenchmarkSuite.create_benchmark_model("naca0012_airfoil")
+        model.add_custom_csg_body("cylinder")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            macro_file = PythonMacroExporter.export_macro_file(model, Path(tmp_dir) / "reproduce_test.py")
+            self.assertTrue(macro_file.exists())
+            src = macro_file.read_text(encoding="utf-8")
+            ast.parse(src)
+            ns: dict = {}
+            exec(compile(src, str(macro_file), "exec"), ns)
+            rebuilt = ns["build_case_model"]()
+            self.assertEqual(rebuilt.geometry.domain_type, "naca_airfoil")
+            self.assertEqual(len(rebuilt.geometry.custom_bodies), 1)
+            self.assertAlmostEqual(rebuilt.geometry.airfoil_aoa_deg, model.geometry.airfoil_aoa_deg)
 
 
 if __name__ == "__main__":

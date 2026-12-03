@@ -7,13 +7,15 @@ import pyvista as pv
 from pyvistaqt import QtInteractor
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QComboBox,
-    QLabel, QSlider, QCheckBox, QFileDialog
+    QLabel, QSlider, QCheckBox, QFileDialog, QLineEdit
 )
 from PySide6.QtCore import Qt, Signal, QTimer
 
 from openfoam_studio.core.mesh_builder import MeshBuilder
 from openfoam_studio.core.mesh_quality import MeshQualityInspector
 from openfoam_studio.core.post_processor import PostProcessingEngine
+from openfoam_studio.core.field_calculator import FieldExpressionCalculator
+from openfoam_studio.core.adjoint_optimizer import AdjointSensitivityEngine
 from openfoam_studio.models.case_model import CaseModel
 
 
@@ -75,6 +77,8 @@ class Viewport3D(QWidget):
             "ParaView+ Eddy Viscosity Ratio (nut / nu) Slice",
             "ParaView+ Composite Multi-Filter (Slice + Streamlines + Q-Cores)",
             "ParaView+ Surface Oil-Flow & Skin-Friction Streaklines",
+            "ParaView+ Custom Field Expression Slice",
+            "ParaView+ 3D Adjoint Shape Sensitivity Map (dJ/dn)",
         ])
         self.mode_combo.currentIndexChanged.connect(self._on_display_mode_changed)
         toolbar_top.addWidget(self.mode_combo)
@@ -192,6 +196,18 @@ class Viewport3D(QWidget):
         self.chk_overlay_vortices.setToolTip("Overlay 3D Q-Criterion vortex core iso-surfaces on top of active filter")
         self.chk_overlay_vortices.toggled.connect(self._refresh_active_filter)
         anim_bar.addWidget(self.chk_overlay_vortices)
+
+        anim_bar.addWidget(QLabel("  Expr:"))
+        self.expr_edit = QLineEdit("0.5 * rho * U**2 + p")
+        self.expr_edit.setMinimumWidth(155)
+        self.expr_edit.setToolTip("Custom ParaView+ field formula over U, p, p0, Cp, T, Vorticity, Q, tau_w, rho, nu, x, y, z")
+        self.expr_edit.returnPressed.connect(self._on_eval_custom_expr_clicked)
+        anim_bar.addWidget(self.expr_edit)
+
+        self.btn_eval_expr = QPushButton("Eval")
+        self.btn_eval_expr.setFixedWidth(44)
+        self.btn_eval_expr.clicked.connect(self._on_eval_custom_expr_clicked)
+        anim_bar.addWidget(self.btn_eval_expr)
 
         main_layout.addLayout(anim_bar)
 
@@ -490,6 +506,12 @@ class Viewport3D(QWidget):
 
         elif index == 23:  # ParaView+ Surface Oil-Flow & Skin-Friction Streaklines
             self._display_paraview_oil_flow_streaklines()
+
+        elif index == 24:  # ParaView+ Custom Field Expression Slice
+            self._display_custom_expression_slice()
+
+        elif index == 25:  # ParaView+ 3D Adjoint Shape Sensitivity Map (dJ/dn)
+            self._display_adjoint_sensitivity_surface()
 
         if index >= 2 and index != 22:
             if hasattr(self, "chk_overlay_streamlines") and self.chk_overlay_streamlines.isChecked() and index != 4:
@@ -1266,6 +1288,73 @@ class Viewport3D(QWidget):
             self.plotter.add_mesh(streak, color="#00E5FF", line_width=2.2, opacity=0.9)
 
         self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=1.5)
+
+    def _on_eval_custom_expr_clicked(self):
+        if self.mode_combo.currentIndex() != 24:
+            self.mode_combo.setCurrentIndex(24)
+        else:
+            self._refresh_active_filter()
+
+    def _display_custom_expression_slice(self):
+        """Evaluate user expression via AST sandbox and render orthogonal 3D slice."""
+        if not self.current_model or not self.domain_mesh:
+            return
+        vol = self._build_3d_solution_volume()
+        expr = self.expr_edit.text().strip() or "0.5 * rho * U**2 + p"
+        try:
+            FieldExpressionCalculator.evaluate_on_grid(vol, self.current_model, expr, "Custom Expression")
+        except ValueError:
+            FieldExpressionCalculator.evaluate_on_grid(vol, self.current_model, "0.5 * rho * U**2 + p", "Custom Expression")
+            expr = "0.5 * rho * U**2 + p"
+
+        origin, normal = self._get_cut_origin_and_normal()
+        sliced = vol.slice(normal=normal, origin=origin)
+        cmap = self._resolve_colormap("viridis")
+        self.plotter.add_mesh(
+            sliced,
+            scalars="Custom Expression",
+            cmap=cmap,
+            show_edges=self.chk_edges.isChecked(),
+            show_scalar_bar=True,
+            scalar_bar_args={"title": f"Expr: {expr[:28]}"},
+        )
+        if "obstacle" in self.patch_meshes:
+            self.plotter.add_mesh(self.patch_meshes["obstacle"], color="#CFD8DC", opacity=0.65)
+        self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
+
+    def _display_adjoint_sensitivity_surface(self):
+        """Render 3D Continuous Adjoint boundary normal sensitivity dJ/dn [Pa/m] + dead-zone iso-contours."""
+        if not self.current_model or not self.domain_mesh:
+            return
+        vol = self._build_3d_solution_volume()
+        AdjointSensitivityEngine.enrich_grid_with_adjoint_fields(vol, self.current_model)
+        cmap = self._resolve_colormap("coolwarm")
+
+        shown_bar = False
+        for p_key in ("obstacle", "stepWall", "bottomWall", "topWall"):
+            if p_key in self.patch_meshes:
+                surf = self.patch_meshes[p_key].sample(vol)
+                self.plotter.add_mesh(
+                    surf,
+                    scalars=AdjointSensitivityEngine.ARRAY_SHAPE_SENS,
+                    cmap=cmap,
+                    show_scalar_bar=not shown_bar,
+                    scalar_bar_args={"title": "Adjoint Shape Sensitivity dJ/dn [Pa/m]"},
+                    opacity=0.95 if p_key in ("obstacle", "stepWall") else 0.55,
+                )
+                shown_bar = True
+
+        # Add mid-plane topological sensitivity slice for full-domain visibility
+        origin, normal = self._get_cut_origin_and_normal()
+        sliced = vol.slice(normal=normal, origin=origin)
+        self.plotter.add_mesh(
+            sliced,
+            scalars=AdjointSensitivityEngine.ARRAY_TOPO_SENS,
+            cmap="plasma",
+            opacity=0.45,
+            show_scalar_bar=False,
+        )
+        self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
 
     def _display_mesh_quality(self, metric: str = "AspectRatio"):
         """Color mesh cells by geometric quality metrics (Aspect Ratio or Cell Volume)."""

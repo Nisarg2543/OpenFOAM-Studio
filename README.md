@@ -35,6 +35,10 @@
 - **Uncertainty Quantification (UQ) & Publication HTML5 Dashboards**:
   - **64-Sample Stratified Latin-Hypercube UQ & Sobol Sensitivity (`uncertainty_quantification.py`)**: Propagates velocity, viscosity, geometry, and density tolerances into stochastic 95% confidence intervals and ranked first-order Sobol variance indices ($S_1$) + Tornado elasticities.
   - **Self-Contained Interactive HTML5 + Vector SVG Report Exporter (`html_report_exporter.py`)**: Exports zero-dependency dark-theme `.html` executive reports embedding 1D probe, 2D Pareto frontier, and Sobol Tornado `<svg>` charts alongside ParaView+ surface oil-flow streaklines.
+- **Custom AST Field Calculator, Continuous Adjoint Optimization & Python Macros**:
+  - **AST-Sandboxed Custom Field Expression Calculator (`field_calculator.py`)**: Evaluate arbitrary algebraic field expressions (`0.5*rho*U^2 + p`, `tau_w / (0.5*rho*U_inf^2)`, etc.) directly on the 3D volume grid (`Ctrl+Shift+E`).
+  - **Continuous Adjoint Shape & Topology Sensitivity (`adjoint_optimizer.py`)**: Computes 3D surface normal shape sensitivities $\partial J/\partial n$ and topological dead-zone maps alongside syntax-validated `system/optimisationDict` files (`Ctrl+Shift+A`).
+  - **Reproducible Python CAE Macro Exporter (`macro_recorder.py`)**: Exports any interactive Studio setup into a standalone executable `.py` automation script (`Ctrl+Shift+M`).
 
 ---
 

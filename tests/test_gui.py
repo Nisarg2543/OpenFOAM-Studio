@@ -299,6 +299,33 @@ class TestGUIWidgets(unittest.TestCase):
         self.app.sendPostedEvents()
         self.app.processEvents()
 
+    def test_phase13_custom_expr_adjoint_and_macro_gui(self):
+        win = MainWindow()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            win.case_output_dir = Path(tmp_dir)
+            win.viewport.expr_edit.setText("0.5 * rho * U^2")
+            win.action_evaluate_custom_expression()
+            self.assertEqual(win.viewport.mode_combo.currentIndex(), 24)
+            self.assertIn("AST-Sandboxed Custom Field Expression Calculator", win.diagnostics_view.toPlainText())
+
+            win.action_run_adjoint_sensitivity()
+            self.assertEqual(win.viewport.mode_combo.currentIndex(), 25)
+            self.assertIn("Continuous Adjoint Shape", win.diagnostics_view.toPlainText())
+            items = [win.dict_editor.file_list.item(i).text() for i in range(win.dict_editor.file_list.count())]
+            self.assertIn("system/optimisationDict", items)
+            win.dict_editor.file_list.setCurrentRow(items.index("system/optimisationDict"))
+            self.assertTrue(win.dict_editor.validate_current_buffer())
+
+            win.action_export_python_macro()
+            self.assertIn("Reproducible Python CAE Automation Macro Exported", win.diagnostics_view.toPlainText())
+            macros = list(Path(tmp_dir).glob("reproduce_*.py"))
+            self.assertEqual(len(macros), 1)
+        win.close()
+        win.deleteLater()
+        del win
+        self.app.sendPostedEvents()
+        self.app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -46,6 +46,9 @@ from openfoam_studio.core.engineering_guide import EngineeringReferenceGuide
 from openfoam_studio.core.uncertainty_quantification import UncertaintyQuantificationEngine
 from openfoam_studio.core.html_report_exporter import HTMLReportExporter
 from openfoam_studio.core.probes import ProbeExtractor
+from openfoam_studio.core.field_calculator import FieldExpressionCalculator
+from openfoam_studio.core.adjoint_optimizer import AdjointSensitivityEngine
+from openfoam_studio.core.macro_recorder import PythonMacroExporter
 
 
 class MainWindow(QMainWindow):
@@ -278,6 +281,18 @@ class MainWindow(QMainWindow):
         btn_diag_html.clicked.connect(self.action_export_html_report)
         diag_toolbar2.addWidget(btn_diag_html)
 
+        btn_diag_expr = QPushButton("Field Expression Calc")
+        btn_diag_expr.clicked.connect(self.action_evaluate_custom_expression)
+        diag_toolbar2.addWidget(btn_diag_expr)
+
+        btn_diag_adj = QPushButton("Adjoint Shape Sensitivity")
+        btn_diag_adj.clicked.connect(self.action_run_adjoint_sensitivity)
+        diag_toolbar2.addWidget(btn_diag_adj)
+
+        btn_diag_macro = QPushButton("Export Python Macro (.py)")
+        btn_diag_macro.clicked.connect(self.action_export_python_macro)
+        diag_toolbar2.addWidget(btn_diag_macro)
+
         btn_diag_guide = QPushButton("Shortcuts & CFD Guide (F1)")
         btn_diag_guide.clicked.connect(self.action_show_engineering_guide)
         diag_toolbar2.addWidget(btn_diag_guide)
@@ -363,6 +378,11 @@ class MainWindow(QMainWindow):
         act_export_foam.setShortcut("Ctrl+G")
         act_export_foam.triggered.connect(self.action_generate_case)
         file_menu.addAction(act_export_foam)
+
+        act_export_macro = QAction("Export Reproducible &Python Automation Macro (.py)...", self)
+        act_export_macro.setShortcut("Ctrl+Shift+M")
+        act_export_macro.triggered.connect(self.action_export_python_macro)
+        file_menu.addAction(act_export_macro)
 
         file_menu.addSeparator()
 
@@ -479,6 +499,16 @@ class MainWindow(QMainWindow):
         act_html_rep.setShortcut("Ctrl+Shift+H")
         act_html_rep.triggered.connect(self.action_export_html_report)
         solver_menu.addAction(act_html_rep)
+
+        act_expr = QAction("Evaluate &Custom Field Expression Calculator...", self)
+        act_expr.setShortcut("Ctrl+Shift+E")
+        act_expr.triggered.connect(self.action_evaluate_custom_expression)
+        solver_menu.addAction(act_expr)
+
+        act_adj = QAction("Run Continuous &Adjoint Shape Sensitivity (dJ/dn)...", self)
+        act_adj.setShortcut("Ctrl+Shift+A")
+        act_adj.triggered.connect(self.action_run_adjoint_sensitivity)
+        solver_menu.addAction(act_adj)
 
         wiz_menu = solver_menu.addMenu("Guided Multiphysics Setup &Wizards")
         act_autotune = QAction("Auto-Tune Active Study (y+, Turbulence & CFL)...", self)
@@ -1092,6 +1122,79 @@ class MainWindow(QMainWindow):
         )
         self._show_docked_diagnostics(html)
         self.status_bar.showMessage(f"Saved Interactive HTML5 Report: {out_file.name}")
+
+    def action_evaluate_custom_expression(self):
+        """Evaluate the 3D Viewport custom AST expression and render volumetric statistics."""
+        vol = self.viewport._build_3d_solution_volume()
+        expr = self.viewport.expr_edit.text().strip() or "0.5 * rho * U**2 + p"
+        try:
+            res = FieldExpressionCalculator.evaluate_on_grid(vol, self.case_model, expr, "Custom Expression")
+            self.viewport.mode_combo.setCurrentIndex(24)
+            presets_html = "".join(
+                f"• <b>{k}:</b> <code>{v}</code><br>"
+                for k, v in FieldExpressionCalculator.PRESET_EXPRESSIONS.items()
+            )
+            html = (
+                f"<b>ParaView+ AST-Sandboxed Custom Field Expression Calculator</b><br>"
+                f"• <b>Evaluated Formula:</b> <code><b>{res.expression}</b></code> ({res.n_points:,} 3D grid nodes)<br>"
+                f"• <b>Minimum:</b> {res.min_value:.4g} &nbsp;|&nbsp; "
+                f"<b>Mean:</b> <span style='color:#00E5FF;'><b>{res.mean_value:.4g}</b></span> &nbsp;|&nbsp; "
+                f"<b>Maximum:</b> <span style='color:#00E676;'><b>{res.max_value:.4g}</b></span> &nbsp;|&nbsp; "
+                f"<b>L₂ Norm:</b> {res.l2_norm:.4g}<br><br>"
+                f"<b>Example Ready-to-Paste Expressions (type into 3D Viewport 'Expr:' box):</b><br>{presets_html}"
+            )
+            self._show_docked_diagnostics(html)
+            self.status_bar.showMessage(f"Evaluated '{res.expression}': Range [{res.min_value:.3g}, {res.max_value:.3g}]")
+        except ValueError as exc:
+            self._show_docked_diagnostics(f"<b style='color:#FF5252;'>Custom Field Expression Error:</b> {exc}")
+            self.status_bar.showMessage(f"Expression Error: {exc}")
+
+    def action_run_adjoint_sensitivity(self):
+        """Compute continuous adjoint shape/topology sensitivities and write system/optimisationDict."""
+        CaseGenerator(self.case_model).generate_case_files(self.case_output_dir)
+        vol = self.viewport._build_3d_solution_volume()
+        rep = AdjointSensitivityEngine.run_adjoint_analysis(
+            vol, self.viewport.patch_meshes, self.case_model, self.case_output_dir
+        )
+        self.dict_editor.set_case_directory(self.case_output_dir)
+        self.viewport.mode_combo.setCurrentIndex(25)
+
+        rows = "".join(
+            f"• <b>{p.patch_name}</b> (A = {p.area_m2:.4f} m²): "
+            f"Peak +dJ/dn = <span style='color:#FF8A65;'><b>{p.peak_inward_sensitivity:+.2f} Pa/m</b></span>, "
+            f"Peak -dJ/dn = <span style='color:#4FC3F7;'><b>{p.peak_outward_sensitivity:+.2f} Pa/m</b></span>, "
+            f"RMS = {p.rms_sensitivity:.2f} Pa/m &mdash; <i>{p.morph_recommendation}</i><br>"
+            for p in rep.patch_summaries
+        )
+        html = (
+            f"<b>Continuous Adjoint Shape &amp; Topology Sensitivity Analysis (adjointSimpleFoam)</b><br>"
+            f"• <b>Case:</b> {rep.case_name} &nbsp;|&nbsp; <b>Objective:</b> {rep.objective_name}<br>"
+            f"• <b>Baseline Loss:</b> {rep.baseline_objective_pa:.2f} Pa &rarr; "
+            f"<b>1st-Step Steepest-Descent Morph Target:</b> <span style='color:#00E676;'><b>{rep.predicted_post_morph_pa:.2f} Pa "
+            f"(-{rep.predicted_improvement_pct:.1f}% reduction)</b></span><br>"
+            f"• <b>Recirculation / Topological Dead-Zone Volume Share:</b> {rep.dead_zone_volume_fraction_pct:.1f}%<br>"
+            f"• <b>Generated Adjoint Dictionary:</b> <code>{rep.optimisation_dict_path}</code><br><br>"
+            f"<b>Boundary Patch Normal Sensitivity Summary (dJ/dn):</b><br>{rows}"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(
+            f"Adjoint Sensitivity: -{rep.predicted_improvement_pct:.1f}% predicted loss reduction (system/optimisationDict written)"
+        )
+
+    def action_export_python_macro(self):
+        """Export the active Studio study as a standalone reproducible Python automation script (.py)."""
+        self.case_output_dir.mkdir(parents=True, exist_ok=True)
+        macro_path = self.case_output_dir / f"reproduce_{self.case_model.case_name.lower()}.py"
+        PythonMacroExporter.export_macro_file(self.case_model, macro_path)
+        script_preview = macro_path.read_text(encoding="utf-8")
+        html = (
+            f"<b>Reproducible Python CAE Automation Macro Exported</b><br>"
+            f"• <b>Saved Executable Script (+x):</b> <code>{macro_path}</code><br>"
+            f"• <b>Headless Replay Command:</b> <code>.venv/bin/python {macro_path}</code><br><br>"
+            f"<pre style='color:#B2DFDB; font-size:11px;'>{script_preview}</pre>"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(f"Exported reproducible Python macro: {macro_path.name}")
 
     def action_build_mesh(self):
         """Run Gmsh to generate 3D mesh file."""
