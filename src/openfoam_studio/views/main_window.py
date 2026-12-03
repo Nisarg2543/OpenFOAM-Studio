@@ -813,22 +813,47 @@ class MainWindow(QMainWindow):
             except Exception as e:
                 QMessageBox.critical(self, "Error Loading Project", str(e))
 
-    def action_import_cad(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Import CAD / Mesh File", str(Path.cwd()), "CAD Files (*.stl *.step *.stp *.iges)"
-        )
-        if path:
-            p = Path(path)
-            try:
-                if p.suffix.lower() == ".stl":
-                    mesh, patches = CADImporter.import_stl(p)
-                    self.console.append(f"[CAD] Loaded STL: {p.name} ({mesh.n_cells} triangles)")
-                    self.viewport.plotter.clear()
-                    self.viewport.plotter.add_mesh(mesh, color="#90CAF9", show_edges=True)
-                    self.viewport.plotter.reset_camera()
-                    self.status_bar.showMessage(f"Imported CAD: {p.name}")
-            except Exception as e:
-                QMessageBox.warning(self, "CAD Import Warning", f"Could not load CAD: {e}")
+    def action_import_cad(self, filepath_override: Path | None = None):
+        """Import STL, STEP, or IGES CAD geometry via OpenCASCADE/PyVista and stage into constant/triSurface/."""
+        if filepath_override is not None:
+            path = str(filepath_override)
+        else:
+            path, _ = QFileDialog.getOpenFileName(
+                self,
+                "Import CAD / Surface File",
+                str(Path.cwd()),
+                "CAD Files (*.stl *.step *.stp *.iges *.igs)",
+            )
+        if not path:
+            return
+        p = Path(path)
+        try:
+            mesh, patches = CADImporter.import_cad_file(p)
+            stl_staged = CADImporter.stage_trisurface_stl(mesh, self.case_output_dir, p.stem)
+            self.case_model.geometry.cad_file_path = str(p.resolve())
+
+            self.console.append(
+                f"[CAD] Imported {p.name}: {mesh.n_cells:,} triangles across {len(patches)} CAD patch(es) -> {stl_staged}"
+            )
+            self.viewport.plotter.clear()
+            self.viewport.plotter.add_mesh(mesh, color="#90CAF9", show_edges=True)
+            self.viewport.plotter.reset_camera()
+            self.viewport.plotter.render()
+
+            b = mesh.bounds
+            html = (
+                f"<b>Imported 3D CAD Geometry ({p.suffix.upper()}) &amp; Staged OpenFOAM triSurface</b><br><br>"
+                f"• <b>Source CAD File:</b> <code>{p}</code><br>"
+                f"• <b>Staged snappyHexMesh Surface:</b> <code>{stl_staged}</code><br>"
+                f"• <b>Surface Triangulation:</b> <b>{mesh.n_cells:,} triangles</b>, {mesh.n_points:,} vertices<br>"
+                f"• <b>Extracted CAD Faces / Patches ({len(patches)}):</b> {', '.join(list(patches.keys())[:10])}<br>"
+                f"• <b>Bounding Box [m]:</b> X=[{b[0]:.3f}, {b[1]:.3f}], Y=[{b[2]:.3f}, {b[3]:.3f}], Z=[{b[4]:.3f}, {b[5]:.3f}]"
+            )
+            self._show_docked_diagnostics(html)
+            self.status_bar.showMessage(f"Imported CAD {p.name} ({mesh.n_cells:,} triangles) -> {stl_staged.name}")
+        except Exception as e:
+            self._show_docked_diagnostics(f"<b style='color:#FF5252;'>CAD Import Error:</b> {e}")
+            self.status_bar.showMessage(f"CAD Import Error: {e}")
 
     def action_import_openfoam_case(self, case_dir_override: Path | None = None):
         """Import an existing native OpenFOAM case directory (0/, constant/, system/) into the studio."""
@@ -1507,9 +1532,9 @@ class MainWindow(QMainWindow):
 
     def action_show_engineering_guide(self):
         """Display the Keyboard Shortcuts & CFD Engineering Reference Guide in the docked panel."""
-        html = EngineeringReferenceGuide.render_html_guide(version="2.0.0")
+        html = EngineeringReferenceGuide.render_html_guide(version="3.0.0")
         self._show_docked_diagnostics(html)
-        self.status_bar.showMessage("Opened Keyboard Shortcuts & CFD Engineering Reference Guide (v2.0.0)")
+        self.status_bar.showMessage("Opened Keyboard Shortcuts & CFD Engineering Reference Guide (v3.0.0)")
 
     def action_reset_workspace_layout(self):
         """Ensure all workspace docks remain anchored in the canonical COMSOL-style 4-pane layout."""

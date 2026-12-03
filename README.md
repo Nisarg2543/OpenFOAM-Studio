@@ -1,6 +1,6 @@
-# OpenFOAM Studio (v2.0.0)
+# OpenFOAM Studio (v3.0.0)
 
-> An open-source, COMSOL-style desktop GUI, Multiphysics CFD Model Builder, and ParaView+ 3D Post-Processing Studio for the OpenFOAM solver suite. Built with **PySide6 (Qt6)**, **PyVista / VTK**, **Gmsh**, and **PyQtGraph**.
+> An open-source, COMSOL-style desktop GUI, Multiphysics CFD Model Builder, ParaView+ 3D Post-Processing Studio, and Headless Automation CLI for the OpenFOAM solver suite. Built with **PySide6 (Qt6)**, **PyVista / VTK**, **Gmsh OpenCASCADE**, and **PyQtGraph**.
 
 ---
 
@@ -43,6 +43,10 @@
   - **Snapshot POD & Exact DMD Modal Engine (`rom_pod_dmd.py`)**: Extracts spatial POD modes, kinetic-energy spectra, and Tu et al. (2014) Exact DMD eigenvalues/Strouhal frequencies (`Ctrl+Shift+D`, 3D Filter #27).
   - **Hanning-Windowed FFT & Curle OASPL Analyzer (`spectral_fft.py`)**: Computes narrowband PSD harmonics, vortex-shedding Strouhal peaks, and far-field SPL (`Ctrl+Shift+F`).
   - **4-View Orthographic & Isometric Quad-Sheet Exporter (`quad_storyboard.py`)**: Generates vector `.svg` technical blueprints with XY, XZ, YZ, and 30° isometric projections + ISO CAE specification block (`Ctrl+Shift+Q`).
+- **End-to-End Numerical Solver, OpenCASCADE CAD Pipeline & Headless CLI (v3.0.0)**:
+  - **Multi-Stage Execution & Chorin-Projection PDE Solver (`runner.py`, `numerical_solver.py`)**: Chains `blockMesh` → `topoSet` → `setFields` → `mpirun` for native/Docker OpenFOAM, or runs a built-in Chorin-projection Navier-Stokes + Jacobi Pressure-Poisson solver writing genuine OpenFOAM ASCII time directories loaded live into all 27 ParaView+ filters.
+  - **OpenCASCADE STEP/IGES Tessellation & Native `sampleDict` (`cad_importer.py`, `generator.py`)**: Extracts true 2D triangle `PolyData` from `.step`/`.iges`/`.stl` via Gmsh OpenCASCADE, stages `constant/triSurface/*.stl` for `snappyHexMesh`, and generates `system/sampleDict` + runtime `yPlus`, `wallShearStress`, and `probes` function objects.
+  - **Zero-Display Headless CLI (`cli.py`)**: Run `python main.py --headless --benchmark naca0012_airfoil --solve --export-html` in CI, Docker, or SLURM clusters without an X11/Wayland/Aqua display server.
 
 ---
 

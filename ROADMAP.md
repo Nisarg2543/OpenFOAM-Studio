@@ -47,6 +47,8 @@
 - [x] **Phase 14**: Snapshot POD & Exact DMD Modal Decomposition (`rom_pod_dmd.py`), Hanning-FFT Spectral & Strouhal/OASPL Analyzer (`spectral_fft.py`), and 4-View Orthographic & Isometric SVG Quad-Sheet Exporter (`quad_storyboard.py`)
 - [x] **Phase 15**: Lossless Schema v2.0 `.foamproj` Persistence across all 16 Multiphysics Models (`project_manager.py`), Docked Mesh & Multiphysics Settings Inspectors (`property_panel.py`, `model_tree.py`), and Universal `ModifyAttributeCommand` Undo/Redo (`commands.py`)
 - [x] **Phase 16**: Multi-Stage OpenFOAM Execution Pipeline (`blockMesh` -> `topoSet` -> `setFields` -> `mpirun` in `runner.py` & `docker_runner.py`), Vectorized Chorin-Projection Navier-Stokes PDE Solver writing genuine OpenFOAM ASCII Time Directories (`numerical_solver.py`), and Live Solved-Field Bridge into `Viewport3D` (`foam_field_reader.py`)
+- [x] **Phase 17**: Real STEP/IGES OpenCASCADE Surface Tessellation & `constant/triSurface` Staging (`cad_importer.py`), plus `system/sampleDict` & Runtime `yPlus`/`wallShearStress`/`probes` FunctionObjects (`generator.py`)
+- [x] **Phase 18 (v3.0.0 Flagship Release)**: Zero-Display Headless Automation CLI (`cli.py`), Full 76-Test End-to-End Regression Gate (`tests/`), and Lossless 30-Benchmark Verification (`verify_benchmarks.py`)
 
 ---
 

@@ -246,7 +246,7 @@ class TestGUIWidgets(unittest.TestCase):
         win = MainWindow()
         win.action_show_engineering_guide()
         plain = win.diagnostics_view.toPlainText()
-        self.assertIn("OpenFOAM Studio v2.0.0", plain)
+        self.assertIn("OpenFOAM Studio v3.0.0", plain)
         self.assertIn("Ctrl+Shift+P", plain)
         win.action_reset_workspace_layout()
         self.assertFalse(win.tree_dock.isFloating())
@@ -402,6 +402,24 @@ class TestGUIWidgets(unittest.TestCase):
             # Scrubbing Time Series slider selects earlier solved OpenFOAM directory (t=10)
             win.viewport.time_slider.setValue(0)
             self.assertIn("Solved Fields (t=10)", win.viewport.source_badge.text())
+
+        win.close()
+        win.deleteLater()
+        del win
+        self.app.sendPostedEvents()
+        self.app.processEvents()
+
+    def test_phase17_step_cad_import_and_trisurface_gui(self):
+        from openfoam_studio.core.cad_importer import CADImporter
+
+        win = MainWindow()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            win.case_output_dir = Path(tmp_dir) / "cad_out"
+            step_path = CADImporter.export_sample_step_cylinder(Path(tmp_dir) / "rotor_hub.step")
+            win.action_import_cad(step_path)
+            self.assertIn("Imported 3D CAD Geometry (.STEP)", win.diagnostics_view.toPlainText())
+            staged_stl = win.case_output_dir / "constant" / "triSurface" / "rotor_hub.stl"
+            self.assertTrue(staged_stl.exists())
 
         win.close()
         win.deleteLater()

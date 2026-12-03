@@ -53,6 +53,8 @@ from openfoam_studio.core.spectral_fft import SpectralFFTAnalyzer
 from openfoam_studio.core.quad_storyboard import QuadStoryboardExporter
 from openfoam_studio.core.numerical_solver import BuiltInNumericalSolver
 from openfoam_studio.core.runner import OpenFOAMRunner
+from openfoam_studio.core.cad_importer import CADImporter
+from openfoam_studio.cli import run_cli
 import openfoam_studio
 
 
@@ -769,13 +771,13 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
             self.assertGreater(len(patches), 0, msg=f"No patches for {dtype_key}")
 
     def test_release_packaging_and_version_metadata(self):
-        self.assertEqual(openfoam_studio.__version__, "2.0.0")
+        self.assertEqual(openfoam_studio.__version__, "3.0.0")
         repo_root = Path(__file__).resolve().parent.parent
         pyproject_txt = (repo_root / "pyproject.toml").read_text(encoding="utf-8")
         spec_txt = (repo_root / "packaging" / "openfoam-studio.spec").read_text(encoding="utf-8")
         ci_txt = (repo_root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        self.assertIn('version = "2.0.0"', pyproject_txt)
-        self.assertIn('"2.0.0"', spec_txt)
+        self.assertIn('version = "3.0.0"', pyproject_txt)
+        self.assertIn('"3.0.0"', spec_txt)
         self.assertIn("30-Stage Canonical CFD Benchmark", ci_txt)
 
     def test_uncertainty_quantification_and_sobol_indices(self):
@@ -1036,6 +1038,131 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
             self.assertEqual(t_late, "30")
             for arr_name in ("Velocity [m/s]", "Pressure [Pa]", "Total Pressure p0 [Pa]", "Q-Criterion [1/s^2]"):
                 self.assertIn(arr_name, grid_late.point_data)
+
+    def test_step_cad_import_with_gmsh_opencascade(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            step_path = CADImporter.export_sample_step_cylinder(Path(tmp_dir) / "valve_pin.step")
+            self.assertTrue(step_path.exists())
+            mesh, patches = CADImporter.import_cad_file(step_path)
+            self.assertGreater(mesh.n_cells, 20)
+            self.assertGreaterEqual(len(patches), 3)
+            self.assertTrue(any(k.startswith("cadFace_") for k in patches.keys()))
+
+    def test_cad_stl_import_and_trisurface_staging(self):
+        import pyvista as pv
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            stl_src = Path(tmp_dir) / "bluff_sphere.stl"
+            pv.Sphere(radius=0.05, center=(0.5, 0.25, 0.05)).triangulate().save(str(stl_src))
+            mesh, patches = CADImporter.import_cad_file(stl_src)
+            self.assertGreater(mesh.n_cells, 40)
+            self.assertGreaterEqual(len(patches), 2)
+
+            model = CaseModel()
+            model.geometry.cad_file_path = str(stl_src)
+            cdir = Path(tmp_dir) / "case_cad"
+            files = CaseGenerator(model).generate_case_files(cdir)
+            staged_stl = cdir / "constant" / "triSurface" / "bluff_sphere.stl"
+            self.assertTrue(staged_stl.exists())
+            snappy_txt = Path(files["system/snappyHexMeshDict"]).read_text(encoding="utf-8")
+            self.assertIn("bluff_sphere.stl", snappy_txt)
+
+    def test_sample_dict_and_controldict_runtime_function_objects(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            model = BenchmarkSuite.create_benchmark_model("naca0012_airfoil")
+            files = CaseGenerator(model).generate_case_files(Path(tmp_dir))
+            self.assertIn("system/sampleDict", files)
+            sample_txt = Path(files["system/sampleDict"]).read_text(encoding="utf-8")
+            self.assertIn("centerlineAxial", sample_txt)
+            self.assertIn("verticalWakeProfile", sample_txt)
+            self.assertIn("midSpanZPlane", sample_txt)
+            val = OpenFOAMDictValidator.validate_text(sample_txt, "system/sampleDict")
+            self.assertTrue(val.is_valid, msg=f"sampleDict errors: {val.issues}")
+            self.assertEqual(val.warning_count, 0, msg=f"sampleDict warnings: {val.issues}")
+
+            ctrl_txt = Path(files["system/controlDict"]).read_text(encoding="utf-8")
+            for fn_obj in ("yPlus1", "wallShearStress1", "probes1"):
+                self.assertIn(fn_obj, ctrl_txt)
+
+    def test_interfoam_vof_numerical_solver_alpha_water(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cdir = Path(tmp_dir) / "vof_dam"
+            model = BenchmarkSuite.create_benchmark_model("dam_break_vof")
+            CaseGenerator(model).generate_case_files(cdir)
+            BuiltInNumericalSolver(cdir, solver_name="interFoam").solve_to_completion_sync(total_steps=18)
+            snap = OpenFOAMFieldReader.load_time_step_fields(cdir, "18")
+            self.assertIn("alpha.water", snap.fields)
+            a_arr = np.asarray(snap.fields["alpha.water"], dtype=float)
+            self.assertGreaterEqual(float(np.min(a_arr)), 0.0)
+            self.assertLessEqual(float(np.max(a_arr)), 1.0)
+
+    def test_headless_cli_version_and_list_benchmarks(self):
+        import io
+        from contextlib import redirect_stdout
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = run_cli(["--version"], version="3.0.0")
+        self.assertEqual(rc, 0)
+        self.assertIn("OpenFOAM Studio 3.0.0", buf.getvalue())
+
+        buf_list = io.StringIO()
+        with redirect_stdout(buf_list):
+            rc_list = run_cli(["--list-benchmarks"])
+        self.assertEqual(rc_list, 0)
+        self.assertEqual(len(buf_list.getvalue().strip().splitlines()), 30)
+
+    def test_headless_cli_benchmark_solve_and_exports(self):
+        import io
+        from contextlib import redirect_stdout
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = run_cli([
+                    "--headless",
+                    "--benchmark", "naca0012_airfoil",
+                    "--output", tmp_dir,
+                    "--solve",
+                    "--steps", "18",
+                    "--export-html",
+                    "--export-quad",
+                    "--export-macro",
+                ])
+            self.assertEqual(rc, 0)
+            case_dirs = [p for p in Path(tmp_dir).iterdir() if p.is_dir()]
+            self.assertEqual(len(case_dirs), 1)
+            cdir = case_dirs[0]
+            self.assertTrue((cdir / "18" / "U").exists())
+            self.assertEqual(len(list(cdir.glob("*_Interactive_Report.html"))), 1)
+            self.assertEqual(len(list(cdir.glob("*_Quad_Blueprint.svg"))), 1)
+            self.assertEqual(len(list(cdir.glob("reproduce_*.py"))), 1)
+
+    def test_headless_cli_foamproj_roundtrip_execution(self):
+        import io
+        from contextlib import redirect_stdout
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            model = BenchmarkSuite.create_benchmark_model("venturi_nozzle_flow")
+            proj_file = ProjectManager.save_project(model, Path(tmp_dir) / "venturi.foamproj")
+            out_dir = Path(tmp_dir) / "out"
+            with redirect_stdout(io.StringIO()):
+                rc = run_cli(["--headless", "--project", str(proj_file), "--output", str(out_dir), "--solve", "--steps", "15"])
+            self.assertEqual(rc, 0)
+            self.assertTrue((out_dir / model.case_name / "15" / "p").exists())
+
+    def test_main_entrypoint_headless_subprocess(self):
+        import subprocess
+        import sys
+
+        repo_root = Path(__file__).resolve().parent.parent
+        proc = subprocess.run(
+            [sys.executable, str(repo_root / "main.py"), "--version"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=15,
+        )
+        self.assertIn("OpenFOAM Studio 3.0.0", proc.stdout)
 
 
 if __name__ == "__main__":

@@ -1,14 +1,30 @@
-"""OpenFOAM Studio package entry point."""
+"""OpenFOAM Studio package entry point (Desktop GUI + Headless CLI)."""
 
 import sys
-from PySide6.QtWidgets import QApplication
-from openfoam_studio.views.main_window import MainWindow
 
-__version__ = "2.0.0"
+__version__ = "3.0.0"
+
+_CLI_FLAGS = {
+    "--headless",
+    "--version",
+    "--list-benchmarks",
+    "--verify-all",
+    "--benchmark",
+    "--project",
+    "-h",
+    "--help",
+}
 
 
-def main():
-    """Launch OpenFOAM Studio application."""
+def main() -> None:
+    """Dispatch to zero-display Headless CLI when CLI flags are passed, else launch Desktop GUI."""
+    if any(arg in _CLI_FLAGS or arg.startswith(("--benchmark=", "--project=")) for arg in sys.argv[1:]):
+        from openfoam_studio.cli import run_cli
+        sys.exit(run_cli(sys.argv[1:], version=__version__))
+
+    from PySide6.QtWidgets import QApplication
+    from openfoam_studio.views.main_window import MainWindow
+
     app = QApplication(sys.argv)
     app.setApplicationName("OpenFOAM Studio")
     app.setApplicationVersion(__version__)
@@ -16,7 +32,6 @@ def main():
 
     window = MainWindow()
     window.show()
-
     sys.exit(app.exec())
 
 

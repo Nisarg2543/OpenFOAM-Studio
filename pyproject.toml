@@ -1,6 +1,6 @@
 [project]
 name = "openfoam-studio"
-version = "2.0.0"
+version = "3.0.0"
 description = "Open-source COMSOL-style CFD Model Builder and ParaView+ 3D Post-Processing Studio for OpenFOAM"
 readme = "README.md"
 authors = [

@@ -623,6 +623,34 @@ functions
         Aref            {{ a_ref }};
     }
 {% endif %}
+{% if is_turbulent %}
+    yPlus1
+    {
+        type            yPlus;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    writeTime;
+    }
+{% endif %}
+    wallShearStress1
+    {
+        type            wallShearStress;
+        libs            ("libfieldFunctionObjects.so");
+        writeControl    writeTime;
+    }
+    probes1
+    {
+        type            probes;
+        libs            ("libsampling.so");
+        writeControl    timeStep;
+        writeInterval   10;
+        fields          (p U);
+        probeLocations
+        (
+            ({{ probe_x1 }} {{ probe_ymid }} {{ probe_zmid }})
+            ({{ probe_x2 }} {{ probe_ymid }} {{ probe_zmid }})
+            ({{ probe_x3 }} {{ probe_ymid }} {{ probe_zmid }})
+        );
+    }
 }
 
 // ************************************************************************* //
@@ -1363,6 +1391,55 @@ boundaryField
 // ************************************************************************* //
 """
 
+SAMPLE_DICT_TEMPLATE = HEADER_TEMPLATE + """
+type            sets;
+libs            ("libsampling.so");
+
+interpolationScheme cellPoint;
+
+setFormat       raw;
+surfaceFormat   vtk;
+
+fields          ( p U );
+
+sets
+(
+    centerlineAxial
+    {
+        type    lineUniform;
+        axis    x;
+        start   ({{ x_start }} {{ y_mid }} {{ z_mid }});
+        end     ({{ x_end }} {{ y_mid }} {{ z_mid }});
+        nPoints 100;
+    }
+    verticalWakeProfile
+    {
+        type    lineUniform;
+        axis    y;
+        start   ({{ x_mid }} {{ y_min }} {{ z_mid }});
+        end     ({{ x_mid }} {{ y_max }} {{ z_mid }});
+        nPoints 100;
+    }
+);
+
+surfaces
+(
+    midSpanZPlane
+    {
+        type        plane;
+        planeType   pointAndNormal;
+        pointAndNormalDict
+        {
+            point   ({{ x_mid }} {{ y_mid }} {{ z_mid }});
+            normal  (0 0 1);
+        }
+        interpolate true;
+    }
+);
+
+// ************************************************************************* //
+"""
+
 
 class CaseGenerator:
     """Generates an entire OpenFOAM case directory."""
@@ -1395,6 +1472,7 @@ class CaseGenerator:
                 "system/decomposeParDict": DECOMPOSE_PAR_DICT_TEMPLATE,
                 "system/setFieldsDict": SET_FIELDS_DICT_TEMPLATE,
                 "system/topoSetDict": TOPO_SET_DICT_TEMPLATE,
+                "system/sampleDict": SAMPLE_DICT_TEMPLATE,
                 "constant/fvOptions": FV_OPTIONS_TEMPLATE,
                 "constant/MRFProperties": MRF_PROPERTIES_TEMPLATE,
                 "constant/kinematicCloudProperties": KINEMATIC_CLOUD_PROPERTIES_TEMPLATE,
@@ -1452,6 +1530,21 @@ class CaseGenerator:
         p_dims = "[1 -1 -2 0 0 0 0]" if (is_compressible or is_thermal or is_multiphase) else "[0 2 -2 0 0 0 0]"
         p_init = 101325.0 if is_compressible else 0.0
 
+        # Stage CAD triSurface .stl into constant/triSurface/ when cad_file_path points to a valid CAD asset
+        staged_cad_filename = ""
+        if self.model.geometry.cad_file_path:
+            cad_src = Path(self.model.geometry.cad_file_path)
+            if cad_src.exists():
+                try:
+                    from openfoam_studio.core.cad_importer import CADImporter
+                    cad_mesh, _ = CADImporter.import_cad_file(cad_src)
+                    stl_staged = CADImporter.stage_trisurface_stl(cad_mesh, output_dir, cad_src.stem)
+                    staged_cad_filename = stl_staged.name
+                except Exception:
+                    staged_cad_filename = cad_src.name
+            else:
+                staged_cad_filename = cad_src.name
+
         files_to_render = [
             ("0/U", "volVectorField", "0", "U", {
                 "boundaries": bc_view,
@@ -1498,6 +1591,12 @@ class CaseGenerator:
                 "mag_u_inf": self.model.force_coeffs.mag_u_inf,
                 "l_ref": self.model.force_coeffs.l_ref,
                 "a_ref": self.model.force_coeffs.a_ref,
+                "is_turbulent": is_turbulent,
+                "probe_x1": round(0.25 * self.model.geometry.length, 4),
+                "probe_x2": round(0.50 * self.model.geometry.length, 4),
+                "probe_x3": round(0.75 * self.model.geometry.length, 4),
+                "probe_ymid": round(0.50 * self.model.geometry.height, 4),
+                "probe_zmid": round(0.50 * self.model.geometry.depth, 4),
             }),
             ("system/fvSchemes", "dictionary", "system", "fvSchemes", {
                 "is_transient": is_transient,
@@ -1531,7 +1630,7 @@ class CaseGenerator:
             }),
             ("system/snappyHexMeshDict", "dictionary", "system", "snappyHexMeshDict", {
                 "add_layers": "true" if self.model.geometry.boundary_layers.enabled else "false",
-                "cad_file": self.model.geometry.cad_file_path or "",
+                "cad_file": staged_cad_filename,
                 "cad_name": "cadGeometry",
                 "loc_in_mesh": (self.model.geometry.length * 0.1, self.model.geometry.height * 0.1, self.model.geometry.depth * 0.5),
                 "bl_patches": ["obstacle", "topWall", "bottomWall"],
@@ -1550,7 +1649,16 @@ class CaseGenerator:
                 "n_x": 2,
                 "n_y": max(1, self.model.solver_settings.num_processors // 2),
                 "n_z": 1
-            })
+            }),
+            ("system/sampleDict", "dictionary", "system", "sampleDict", {
+                "x_mid": round(0.50 * self.model.geometry.length, 4),
+                "x_end": round(0.98 * self.model.geometry.length, 4),
+                "x_start": round(0.02 * self.model.geometry.length, 4),
+                "y_min": round(0.01 * self.model.geometry.height, 4),
+                "y_mid": round(0.50 * self.model.geometry.height, 4),
+                "y_max": round(0.99 * self.model.geometry.height, 4),
+                "z_mid": round(0.50 * self.model.geometry.depth, 4),
+            }),
         ]
 
         if is_compressible:

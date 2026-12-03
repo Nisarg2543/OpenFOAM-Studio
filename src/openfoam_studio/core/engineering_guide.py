@@ -44,7 +44,7 @@ class EngineeringReferenceGuide:
     ]
 
     @classmethod
-    def render_html_guide(cls, version: str = "2.0.0") -> str:
+    def render_html_guide(cls, version: str = "3.0.0") -> str:
         """Render the complete in-app Keyboard Shortcuts & CFD Reference Guide as docked HTML."""
         shortcut_rows = "".join(
             f"• <code><b>{s.keys}</b></code> &nbsp;({s.category}) &mdash; {s.action}<br>"
