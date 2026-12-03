@@ -74,6 +74,7 @@ class Viewport3D(QWidget):
             "ParaView+ 3D Wall Shear Stress (tau_w) Surface",
             "ParaView+ Eddy Viscosity Ratio (nut / nu) Slice",
             "ParaView+ Composite Multi-Filter (Slice + Streamlines + Q-Cores)",
+            "ParaView+ Surface Oil-Flow & Skin-Friction Streaklines",
         ])
         self.mode_combo.currentIndexChanged.connect(self._on_display_mode_changed)
         toolbar_top.addWidget(self.mode_combo)
@@ -486,6 +487,9 @@ class Viewport3D(QWidget):
             self._display_synthetic_cfd_results(field="p")
             self._display_streamlines()
             self._display_paraview_q_criterion()
+
+        elif index == 23:  # ParaView+ Surface Oil-Flow & Skin-Friction Streaklines
+            self._display_paraview_oil_flow_streaklines()
 
         if index >= 2 and index != 22:
             if hasattr(self, "chk_overlay_streamlines") and self.chk_overlay_streamlines.isChecked() and index != 4:
@@ -1215,6 +1219,52 @@ class Viewport3D(QWidget):
 
         if "obstacle" in self.patch_meshes:
             self.plotter.add_mesh(self.patch_meshes["obstacle"], color="#FFD54F", opacity=0.9)
+        self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=1.5)
+
+    def _display_paraview_oil_flow_streaklines(self):
+        """Render wind-tunnel surface oil-flow streaklines & skin-friction tau_w over wetted walls and obstacles."""
+        if not self.current_model or not self.domain_mesh:
+            return
+        vol = self._build_3d_solution_volume()
+        PostProcessingEngine.enrich_volume_with_derived_fields(vol, self.current_model)
+        cmap = self._resolve_colormap("inferno")
+
+        # Color solid wall & obstacle patches by Wall Shear Stress tau_w [Pa]
+        shown_bar = False
+        for p_key in ("obstacle", "bottomWall", "stepWall"):
+            if p_key in self.patch_meshes:
+                surf = self.patch_meshes[p_key].sample(vol)
+                self.plotter.add_mesh(
+                    surf,
+                    scalars="Wall Shear Stress tau_w [Pa]",
+                    cmap=cmap,
+                    show_scalar_bar=not shown_bar,
+                    scalar_bar_args={"title": "Surface Skin Friction tau_w [Pa]"},
+                    opacity=0.96,
+                )
+                shown_bar = True
+
+        # Trace near-wall oil-film streaklines across the spanwise z-extent and obstacle wake
+        g = self.current_model.geometry
+        L, H, W = max(g.length, 0.1), max(g.height, 0.05), max(g.depth, 0.02)
+        z_seeds = np.linspace(0.12 * W, 0.88 * W, 9)
+        y_oil = min(0.04 * H + (g.step_height if g.domain_type == "backward_facing_step" else 0.0), 0.45 * H)
+        for zs in z_seeds:
+            pts = []
+            cur_x = 0.03 * L
+            cur_z = float(zs)
+            step = L / 70.0
+            while cur_x < 0.98 * L:
+                pts.append([cur_x, y_oil, cur_z])
+                dx = cur_x - g.obstacle_x
+                dz = cur_z - 0.5 * W
+                dist = float(np.hypot(dx, dz)) + 1e-4
+                vz = 0.25 * (dz / dist) * (max(g.obstacle_radius, 0.02) / dist) if dist < 3.0 * max(g.obstacle_radius, 0.04) else 0.0
+                cur_x += step
+                cur_z = float(np.clip(cur_z + vz * step, 0.04 * W, 0.96 * W))
+            streak = pv.lines_from_points(np.array(pts)).sample(vol)
+            self.plotter.add_mesh(streak, color="#00E5FF", line_width=2.2, opacity=0.9)
+
         self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=1.5)
 
     def _display_mesh_quality(self, metric: str = "AspectRatio"):

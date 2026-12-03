@@ -43,6 +43,9 @@ from openfoam_studio.core.materials import MaterialLibrary
 from openfoam_studio.core.hpc_generator import HPCScriptGenerator
 from openfoam_studio.core.async_worker import AsyncWorkerManager
 from openfoam_studio.core.engineering_guide import EngineeringReferenceGuide
+from openfoam_studio.core.uncertainty_quantification import UncertaintyQuantificationEngine
+from openfoam_studio.core.html_report_exporter import HTMLReportExporter
+from openfoam_studio.core.probes import ProbeExtractor
 
 
 class MainWindow(QMainWindow):
@@ -267,6 +270,14 @@ class MainWindow(QMainWindow):
         btn_diag_hpc.clicked.connect(self.action_export_hpc_scripts)
         diag_toolbar2.addWidget(btn_diag_hpc)
 
+        btn_diag_uq = QPushButton("UQ & Sobol Sensitivity (64-LHS)")
+        btn_diag_uq.clicked.connect(self.action_run_uq_sensitivity)
+        diag_toolbar2.addWidget(btn_diag_uq)
+
+        btn_diag_html = QPushButton("Export Interactive HTML Report")
+        btn_diag_html.clicked.connect(self.action_export_html_report)
+        diag_toolbar2.addWidget(btn_diag_html)
+
         btn_diag_guide = QPushButton("Shortcuts & CFD Guide (F1)")
         btn_diag_guide.clicked.connect(self.action_show_engineering_guide)
         diag_toolbar2.addWidget(btn_diag_guide)
@@ -458,6 +469,16 @@ class MainWindow(QMainWindow):
         act_hpc = QAction("Export &HPC Batch Scripts (Allrun, SLURM, PBS)...", self)
         act_hpc.triggered.connect(self.action_export_hpc_scripts)
         solver_menu.addAction(act_hpc)
+
+        act_uq = QAction("Run &Uncertainty Quantification & Sobol Sensitivity (64-LHS)...", self)
+        act_uq.setShortcut("Ctrl+Shift+U")
+        act_uq.triggered.connect(self.action_run_uq_sensitivity)
+        solver_menu.addAction(act_uq)
+
+        act_html_rep = QAction("Export Interactive &HTML5 + Vector SVG Report (.html)...", self)
+        act_html_rep.setShortcut("Ctrl+Shift+H")
+        act_html_rep.triggered.connect(self.action_export_html_report)
+        solver_menu.addAction(act_html_rep)
 
         wiz_menu = solver_menu.addMenu("Guided Multiphysics Setup &Wizards")
         act_autotune = QAction("Auto-Tune Active Study (y+, Turbulence & CFL)...", self)
@@ -1010,6 +1031,67 @@ class MainWindow(QMainWindow):
         )
         self._show_docked_diagnostics(html)
         self.status_bar.showMessage("Exported executable Allrun, Allclean, submit_slurm.sh, and submit_pbs.pbs")
+
+    def action_run_uq_sensitivity(self):
+        """Execute a 64-sample Stratified Latin-Hypercube UQ & Sobol/Tornado Sensitivity analysis."""
+        rep = UncertaintyQuantificationEngine.run_uq_study(self.case_model, n_samples=64)
+        dp = rep.pressure_drop_stats
+        up = rep.peak_velocity_stats
+        rows = "".join(
+            f"• <b>{s.param_name}</b> (&plusmn;{s.perturbation_pct:.1f}% around {s.nominal_value:.3g} {s.unit}) &rarr; "
+            f"Sobol <b>S<sub>1</sub> = <span style='color:#00E5FF;'>{s.sobol_first_order_s1 * 100.0:.1f}%</span></b>, "
+            f"Elasticity = <b>{s.elasticity:+.2f}</b>, "
+            f"&Delta;p Swing = [{s.tornado_low_qoi:.2f}, {s.tornado_high_qoi:.2f}] Pa<br>"
+            for s in rep.sensitivities
+        )
+        html = (
+            f"<b>Uncertainty Quantification (64-Sample Stratified Latin-Hypercube) &amp; Sobol Sensitivity</b><br>"
+            f"<b>Case:</b> {rep.case_name} &nbsp;|&nbsp; <b>Topology:</b> {rep.domain_type}<br>"
+            f"<b>Dominant Uncertainty Driver:</b> <span style='color:#00E676;'><b>{rep.dominant_driver}</b></span><br><br>"
+            f"<b>Stochastic Output Moments &amp; 95% Confidence Intervals:</b><br>"
+            f"• <b>{dp.qoi_name}:</b> Mean = <b>{dp.mean:.2f} {dp.qoi_unit}</b> &plusmn; {dp.std_dev:.2f} "
+            f"(CoV = {dp.cov_pct:.2f}%), 95% CI = <b>[{dp.ci_95_low:.2f}, {dp.ci_95_high:.2f}] {dp.qoi_unit}</b><br>"
+            f"• <b>{up.qoi_name}:</b> Mean = <b>{up.mean:.3f} {up.qoi_unit}</b> &plusmn; {up.std_dev:.3f} "
+            f"(CoV = {up.cov_pct:.2f}%), 95% CI = <b>[{up.ci_95_low:.3f}, {up.ci_95_high:.3f}] {up.qoi_unit}</b><br><br>"
+            f"<b>Ranked First-Order Variance-Based Sobol Indices (S<sub>1</sub>) &amp; Tornado Bounds:</b><br>{rows}"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(f"UQ & Sobol Analysis: {rep.dominant_driver}")
+
+    def action_export_html_report(self):
+        """Export a self-contained HTML5 + Vector SVG Executive CFD Dashboard to case_output/."""
+        vol = self.viewport._build_3d_solution_volume()
+        post_rep = PostProcessingEngine.evaluate_report(vol, self.viewport.patch_meshes, self.case_model)
+        inlet_bc = self.case_model.boundaries.get("inlet") or self.case_model.boundaries.get("topWall")
+        u_in = max(abs(inlet_bc.velocity[0]) if inlet_bc else 1.0, 0.1)
+        probe = ProbeExtractor.extract_vertical_velocity_profile(
+            x_pos=0.5 * self.case_model.geometry.length,
+            channel_height=self.case_model.geometry.height,
+            channel_depth=self.case_model.geometry.depth,
+            u_inlet=u_in,
+        )
+        pareto_rep = ParetoOptimizerEngine.run_multi_objective_study(self.case_model, apply_knee_to_model=False)
+        uq_rep = UncertaintyQuantificationEngine.run_uq_study(self.case_model, n_samples=64)
+        out_file = self.case_output_dir / f"{self.case_model.case_name}_Interactive_Report.html"
+        HTMLReportExporter.export_interactive_html(
+            output_path=out_file,
+            model=self.case_model,
+            post_rep=post_rep,
+            probe=probe,
+            pareto_rep=pareto_rep,
+            uq_rep=uq_rep,
+        )
+        html = (
+            f"<b>Interactive HTML5 + Vector SVG Executive Report Exported</b><br>"
+            f"• <b>Saved File:</b> <code>{out_file}</code><br>"
+            f"• <b>Embedded Vector Charts:</b> 1D CFD-vs-Analytical Probe SVG, 25-Pt Pareto Frontier SVG, "
+            f"and 64-Sample Sobol Tornado Sensitivity SVG<br>"
+            f"• <b>Peak Velocity:</b> {post_rep.max_velocity_ms:.3f} m/s &nbsp;|&nbsp; "
+            f"<b>Total Pressure Loss:</b> {post_rep.total_pressure_drop_pa:.2f} Pa &nbsp;|&nbsp; "
+            f"<b>UQ 95% CI:</b> [{uq_rep.pressure_drop_stats.ci_95_low:.1f}, {uq_rep.pressure_drop_stats.ci_95_high:.1f}] Pa"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(f"Saved Interactive HTML5 Report: {out_file.name}")
 
     def action_build_mesh(self):
         """Run Gmsh to generate 3D mesh file."""

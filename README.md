@@ -31,7 +31,10 @@
   - **Searchable Engineering Material & Fluid Library (`materials.py`)**: 28 validated gases, liquids, coolants, liquid metals ($\text{GaInSn}$, $\text{Na}$, $\text{Hg}$, FLiBe), biofluids (Whole Blood Bird-Carreau), and structural/CHT solids (Aluminum 6061, Copper, 316L, Ti-6Al-4V, Silicon, PDMS).
   - **HPC Batch Queue & OpenFOAM Workflow Scripts (`hpc_generator.py`)**: One-click generation of executable `Allrun`, `Allclean`, `submit_slurm.sh`, `submit_pbs.pbs`, and multi-case `run_batch_queue.sh` runners with automatic `topoSet`, `setFields`, and MPI `decomposePar`/`reconstructPar` orchestration.
 - **60 FPS Async Threading & Production CAE Ergonomics**:
-  - Non-blocking `QThreadPool` background task engine (`async_worker.py`) with status-bar progress indicator, full keyboard accelerator bindings (`Ctrl+G`, `Ctrl+M`, `F5`, `Ctrl+Shift+P`, `Ctrl+Shift+G`, `Ctrl+Shift+B`, `F1`), and an in-app CFD Engineering & Solver Reference Guide (`engineering_guide.py`).
+  - Non-blocking `QThreadPool` background task engine (`async_worker.py`) with status-bar progress indicator, full keyboard accelerator bindings (`Ctrl+G`, `Ctrl+M`, `F5`, `Ctrl+Shift+P`, `Ctrl+Shift+G`, `Ctrl+Shift+B`, `Ctrl+Shift+U`, `Ctrl+Shift+H`, `F1`), and an in-app CFD Engineering & Solver Reference Guide (`engineering_guide.py`).
+- **Uncertainty Quantification (UQ) & Publication HTML5 Dashboards**:
+  - **64-Sample Stratified Latin-Hypercube UQ & Sobol Sensitivity (`uncertainty_quantification.py`)**: Propagates velocity, viscosity, geometry, and density tolerances into stochastic 95% confidence intervals and ranked first-order Sobol variance indices ($S_1$) + Tornado elasticities.
+  - **Self-Contained Interactive HTML5 + Vector SVG Report Exporter (`html_report_exporter.py`)**: Exports zero-dependency dark-theme `.html` executive reports embedding 1D probe, 2D Pareto frontier, and Sobol Tornado `<svg>` charts alongside ParaView+ surface oil-flow streaklines.
 
 ---
 

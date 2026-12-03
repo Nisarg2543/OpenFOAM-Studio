@@ -282,6 +282,23 @@ class TestGUIWidgets(unittest.TestCase):
         self.app.sendPostedEvents()
         self.app.processEvents()
 
+    def test_phase12_uq_html_and_oilflow_gui(self):
+        win = MainWindow()
+        win.viewport.mode_combo.setCurrentIndex(23)  # Surface Oil-Flow & Skin-Friction Streaklines
+        win.action_run_uq_sensitivity()
+        self.assertIn("Ranked First-Order Variance-Based Sobol Indices", win.diagnostics_view.toPlainText())
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            win.case_output_dir = Path(tmp_dir)
+            win.action_export_html_report()
+            self.assertIn("Interactive HTML5 + Vector SVG Executive Report Exported", win.diagnostics_view.toPlainText())
+            exported = list(Path(tmp_dir).glob("*_Interactive_Report.html"))
+            self.assertEqual(len(exported), 1)
+        win.close()
+        win.deleteLater()
+        del win
+        self.app.sendPostedEvents()
+        self.app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

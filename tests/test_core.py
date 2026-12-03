@@ -41,6 +41,8 @@ from openfoam_studio.core.pareto_optimizer import ParetoOptimizerEngine
 from openfoam_studio.core.hpc_generator import HPCScriptGenerator, HPCJobConfig
 from openfoam_studio.core.async_worker import AsyncWorkerManager
 from openfoam_studio.core.engineering_guide import EngineeringReferenceGuide
+from openfoam_studio.core.uncertainty_quantification import UncertaintyQuantificationEngine
+from openfoam_studio.core.html_report_exporter import HTMLReportExporter
 import openfoam_studio
 
 
@@ -765,6 +767,46 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
         self.assertIn('version = "2.0.0"', pyproject_txt)
         self.assertIn('"2.0.0"', spec_txt)
         self.assertIn("30-Stage Canonical CFD Benchmark", ci_txt)
+
+    def test_uncertainty_quantification_and_sobol_indices(self):
+        for b_id in ("naca0012_airfoil", "venturi_nozzle_flow", "porous_catalytic_converter"):
+            model = BenchmarkSuite.create_benchmark_model(b_id)
+            rep = UncertaintyQuantificationEngine.run_uq_study(model, n_samples=64)
+            self.assertEqual(rep.sample_count, 64)
+            self.assertEqual(len(rep.sensitivities), 4)
+            sobol_sum = sum(s.sobol_first_order_s1 for s in rep.sensitivities)
+            self.assertAlmostEqual(sobol_sum, 1.0, places=5)
+            self.assertLess(rep.pressure_drop_stats.ci_95_low, rep.pressure_drop_stats.mean)
+            self.assertGreater(rep.pressure_drop_stats.ci_95_high, rep.pressure_drop_stats.mean)
+
+    def test_interactive_html_report_exporter(self):
+        model = BenchmarkSuite.create_benchmark_model("naca0012_airfoil")
+        domain_mesh, patches = MeshBuilder.build_channel_with_obstacle(model.geometry)
+        import pyvista as pv
+        nx, ny, nz = 20, 12, 4
+        x = np.linspace(0.0, model.geometry.length, nx)
+        y = np.linspace(0.0, model.geometry.height, ny)
+        z = np.linspace(0.0, model.geometry.depth, nz)
+        xx, yy, zz = np.meshgrid(x, y, z, indexing="ij")
+        grid = pv.StructuredGrid(xx, yy, zz)
+        grid["Velocity [m/s]"] = np.full(grid.n_points, 15.0)
+        grid["Pressure [Pa]"] = np.linspace(120.0, 0.0, grid.n_points)
+        grid["Vorticity [1/s]"] = np.full(grid.n_points, 40.0)
+        grid["Temperature [K]"] = np.full(grid.n_points, 300.0)
+        post_rep = PostProcessingEngine.evaluate_report(grid, patches, model)
+        probe = ProbeExtractor.extract_vertical_velocity_profile(0.8, model.geometry.height, model.geometry.depth, 15.0)
+        pareto_rep = ParetoOptimizerEngine.run_multi_objective_study(model)
+        uq_rep = UncertaintyQuantificationEngine.run_uq_study(model, n_samples=64)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            html_file = HTMLReportExporter.export_interactive_html(
+                Path(tmp_dir) / "exec_report.html", model, post_rep, probe, pareto_rep, uq_rep
+            )
+            self.assertTrue(html_file.exists())
+            content = html_file.read_text(encoding="utf-8")
+            self.assertIn("<!DOCTYPE html>", content)
+            self.assertEqual(content.count("<svg "), 3)
+            self.assertIn("First-Order Sobol Variance Indices", content)
 
 
 if __name__ == "__main__":

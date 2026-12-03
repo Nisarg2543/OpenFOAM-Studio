@@ -41,7 +41,8 @@
 - [x] Composable ParaView+ Multi-Filter Overlays, Arbitrary 3D Plot Over Line + CSV Export (`probes.py`), and Side-by-Side Case Variant Comparator (`case_comparator.py`)
 - [x] Turnkey Guided Multiphysics Setup Wizards (`setup_wizards.py`) & 30/30 Canonical OpenFOAM Tutorials
 - [x] 2D Multi-Objective Pareto Optimizer (`pareto_optimizer.py`), 28-Medium Temperature-Dependent Material Library (`materials.py`), and Executable `Allrun`/`Allclean`/SLURM/PBS + Batch Queue Generator (`hpc_generator.py`)
-- [x] Non-Blocking `QThreadPool` Async Worker Engine (`async_worker.py`), CAE Keyboard Accelerators & Reference Guide (`engineering_guide.py`), 48 Automated Regression Tests, and v2.0.0 Cross-Platform Desktop Packaging (`packaging/openfoam-studio.spec`)
+- [x] Non-Blocking `QThreadPool` Async Worker Engine (`async_worker.py`), CAE Keyboard Accelerators & Reference Guide (`engineering_guide.py`), 51 Automated Regression Tests, and v2.0+ Cross-Platform Desktop Packaging (`packaging/openfoam-studio.spec`)
+- [x] **Phase 12**: 64-Sample Stratified Latin-Hypercube Uncertainty Quantification & Sobol/Tornado Sensitivity (`uncertainty_quantification.py`), Self-Contained HTML5 + Vector SVG Executive Report Exporter (`html_report_exporter.py`), and ParaView+ 3D Surface Oil-Flow & Skin-Friction Streaklines (`viewport_3d.py`)
 
 ---
 
