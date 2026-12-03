@@ -53,3 +53,28 @@ class DockerRunner:
             f"source /usr/lib/openfoam/openfoam*/etc/bashrc 2>/dev/null || true; {command} {' '.join(full_args)}"
         ]
         return cmd
+
+    @classmethod
+    def get_pipeline_command(
+        cls,
+        steps: List[Tuple[str, List[str]]],
+        case_dir: Path,
+        image: str = DEFAULT_IMAGE,
+    ) -> List[str]:
+        """Build a single Docker invocation executing a full OpenFOAM utility + solver pipeline."""
+        case_dir = Path(case_dir).resolve()
+        docker_bin = shutil.which("docker") or shutil.which("podman") or "docker"
+        chained = " && ".join(
+            f"{exe} {' '.join(a)}".strip() for exe, a in steps
+        )
+        return [
+            docker_bin,
+            "run",
+            "--rm",
+            "-v", f"{case_dir}:/run",
+            "-w", "/run",
+            "-u", "0:0",
+            image,
+            "bash", "-c",
+            f"source /usr/lib/openfoam/openfoam*/etc/bashrc 2>/dev/null || true; set -e; {chained}",
+        ]

@@ -844,6 +844,8 @@ class MainWindow(QMainWindow):
             model, meta = OpenFOAMCaseReader.import_case_directory(Path(folder))
             self.case_model = model
             self._load_model_into_ui()
+            if OpenFOAMFieldReader.list_nonzero_solved_times(Path(folder)):
+                self.viewport.set_solved_case_directory(Path(folder))
             html = (
                 f"<b>Imported Native OpenFOAM Case Directory</b><br><br>"
                 f"• <b>Case Directory:</b> <code>{meta.case_dir}</code><br>"
@@ -1518,7 +1520,11 @@ class MainWindow(QMainWindow):
         self.status_bar.showMessage("Restored canonical docked workspace layout.")
 
     def action_run_solver(self):
-        """Start CFD solver execution."""
+        """Start multi-stage CFD solver execution and clean stale time directories."""
+        import shutil
+        if self.case_output_dir.exists():
+            for t_name in OpenFOAMFieldReader.list_nonzero_solved_times(self.case_output_dir):
+                shutil.rmtree(self.case_output_dir / t_name, ignore_errors=True)
         self.action_generate_case()
         self.residual_plot.clear()
         self.force_plot.clear()
@@ -1541,7 +1547,9 @@ class MainWindow(QMainWindow):
     def _on_solver_finished(self, exit_code: int, msg: str):
         self.action_run.setEnabled(True)
         self.action_stop.setEnabled(False)
-        self.status_bar.showMessage("Solver run completed. Results ready for inspection.")
+        if exit_code == 0:
+            self.viewport.set_solved_case_directory(self.case_output_dir)
+        self.status_bar.showMessage(f"Solver run completed ({self.viewport.active_field_source}).")
         solver_val = self.case_model.solver_settings.solver.value
         if solver_val == "buoyantSimpleFoam":
             self.viewport.mode_combo.setCurrentIndex(8)  # Temperature (T) Slice

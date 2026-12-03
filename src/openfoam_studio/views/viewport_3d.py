@@ -17,6 +17,7 @@ from openfoam_studio.core.post_processor import PostProcessingEngine
 from openfoam_studio.core.field_calculator import FieldExpressionCalculator
 from openfoam_studio.core.adjoint_optimizer import AdjointSensitivityEngine
 from openfoam_studio.core.rom_pod_dmd import ReducedOrderModelEngine
+from openfoam_studio.core.foam_field_reader import OpenFOAMFieldReader
 from openfoam_studio.models.case_model import CaseModel
 
 
@@ -111,6 +112,11 @@ class Viewport3D(QWidget):
         self.chk_edges.setChecked(False)
         self.chk_edges.toggled.connect(self._refresh_active_filter)
         toolbar_top.addWidget(self.chk_edges)
+
+        self.source_badge = QLabel("Preview Fields")
+        self.source_badge.setStyleSheet("color: #90A4AE; font-size: 11px; padding: 0 6px;")
+        self.source_badge.setToolTip("Indicates whether 3D filters are showing Analytical Preview or Solved OpenFOAM Time Directories")
+        toolbar_top.addWidget(self.source_badge)
 
         toolbar_top.addStretch()
 
@@ -226,6 +232,8 @@ class Viewport3D(QWidget):
 
         # State cache
         self.current_model: Optional[CaseModel] = None
+        self.solved_case_dir: Optional[Path] = None
+        self.active_field_source: str = "Analytical Preview"
         self.patch_actors: Dict[str, pv.Actor] = {}
         self.patch_meshes: Dict[str, pv.PolyData] = {}
         self.domain_mesh: Optional[pv.PolyData] = None
@@ -276,9 +284,32 @@ class Viewport3D(QWidget):
         if idx >= 2:
             self._on_display_mode_changed(idx, preserve_camera=True)
 
+    def set_solved_case_directory(self, case_dir: Optional[Path]):
+        """Bind a solved OpenFOAM case directory so 3D filters render real time-step fields."""
+        self.solved_case_dir = Path(case_dir) if case_dir else None
+        self.volume_grid = None
+        if self.solved_case_dir and OpenFOAMFieldReader.list_nonzero_solved_times(self.solved_case_dir):
+            self.time_slider.blockSignals(True)
+            self.time_slider.setValue(100)
+            self.time_slider.blockSignals(False)
+            self.time_phase = 1.0
+            self.time_label.setText("t* = 1.00")
+            self._build_3d_solution_volume()
+        else:
+            self.active_field_source = "Analytical Preview"
+            self.source_badge.setStyleSheet("color: #90A4AE; font-size: 11px; padding: 0 6px;")
+            self.source_badge.setText("Preview Fields")
+        if self.mode_combo.currentIndex() >= 2:
+            self._refresh_active_filter()
+
     def rebuild_scene_from_model(self, model: CaseModel):
         """Construct the 3D meshes and volumetric solution cache for the case model."""
         self.current_model = model
+        self.solved_case_dir = None
+        self.active_field_source = "Analytical Preview"
+        if hasattr(self, "source_badge"):
+            self.source_badge.setStyleSheet("color: #90A4AE; font-size: 11px; padding: 0 6px;")
+            self.source_badge.setText("Preview Fields")
         self.volume_grid = None
         self.plotter.clear()
         self.patch_actors.clear()
@@ -531,9 +562,21 @@ class Viewport3D(QWidget):
         self.plotter.render()
 
     def _build_3d_solution_volume(self) -> pv.StructuredGrid:
-        """Synthesize a full 3D volumetric CFD solution grid across all 12 domain topologies."""
+        """Load real solved OpenFOAM time-step fields if available, otherwise synthesize preview volume."""
         if self.volume_grid is not None:
             return self.volume_grid
+
+        if self.solved_case_dir is not None and self.current_model is not None:
+            loaded = OpenFOAMFieldReader.reconstruct_structured_volume(
+                self.solved_case_dir, self.current_model, self.time_phase
+            )
+            if loaded is not None:
+                grid, t_sel = loaded
+                self.active_field_source = f"Solved OpenFOAM Fields (t={t_sel})"
+                self.source_badge.setStyleSheet("color: #00E676; font-weight: bold; font-size: 11px; padding: 0 6px;")
+                self.source_badge.setText(f"✓ Solved Fields (t={t_sel})")
+                self.volume_grid = grid
+                return grid
 
         g = self.current_model.geometry
         L = max(g.length, 0.1)

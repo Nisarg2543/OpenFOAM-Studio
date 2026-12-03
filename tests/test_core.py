@@ -51,6 +51,8 @@ from openfoam_studio.core.macro_recorder import PythonMacroExporter
 from openfoam_studio.core.rom_pod_dmd import ReducedOrderModelEngine
 from openfoam_studio.core.spectral_fft import SpectralFFTAnalyzer
 from openfoam_studio.core.quad_storyboard import QuadStoryboardExporter
+from openfoam_studio.core.numerical_solver import BuiltInNumericalSolver
+from openfoam_studio.core.runner import OpenFOAMRunner
 import openfoam_studio
 
 
@@ -981,6 +983,59 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
 
         stack.redo()
         self.assertAlmostEqual(model.mrf_rotation.rpm, 2400.0)
+
+    def test_openfoam_execution_pipeline_builder_and_docker_chain(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            porous_dir = Path(tmp_dir) / "porous"
+            porous_model = BenchmarkSuite.create_benchmark_model("porous_catalytic_converter")
+            porous_model.solver_settings.num_processors = 8
+            CaseGenerator(porous_model).generate_case_files(porous_dir)
+            steps = OpenFOAMRunner.build_execution_pipeline(porous_dir, "simpleFoam")
+            stage_names = [s[0] for s in steps]
+            self.assertEqual(stage_names, ["blockMesh", "topoSet", "decomposePar", "mpirun", "reconstructPar"])
+            d_cmd = DockerRunner.get_pipeline_command(steps, porous_dir)
+            self.assertIn("blockMesh && topoSet && decomposePar -force", d_cmd[-1])
+
+            vof_dir = Path(tmp_dir) / "vof"
+            vof_model = BenchmarkSuite.create_benchmark_model("dam_break_vof")
+            CaseGenerator(vof_model).generate_case_files(vof_dir)
+            vof_steps = [s[0] for s in OpenFOAMRunner.build_execution_pipeline(vof_dir, "interFoam")]
+            self.assertEqual(vof_steps, ["blockMesh", "setFields", "interFoam"])
+
+    def test_builtin_chorin_projection_numerical_solver_and_ascii_output(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cdir = Path(tmp_dir) / "cavity"
+            model = BenchmarkSuite.create_benchmark_model("lid_driven_cavity")
+            CaseGenerator(model).generate_case_files(cdir)
+            solver = BuiltInNumericalSolver(cdir, solver_name="simpleFoam")
+            metrics = solver.solve_to_completion_sync(total_steps=45)
+            self.assertEqual(metrics.step, 45)
+            self.assertLess(metrics.residuals["Ux"], 1.0)
+            self.assertGreater(float(np.max(np.abs(solver.u))), 0.1)
+
+            solved_times = OpenFOAMFieldReader.list_nonzero_solved_times(cdir)
+            self.assertEqual(solved_times, ["15", "30", "45"])
+            for rel_f in ("45/U", "45/p", "45/T"):
+                val = OpenFOAMDictValidator.validate_text((cdir / rel_f).read_text(encoding="utf-8"), rel_f)
+                self.assertTrue(val.is_valid, msg=f"{rel_f}: {val.issues}")
+
+    def test_reconstruct_structured_volume_from_solved_time_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cdir = Path(tmp_dir) / "heated"
+            model = BenchmarkSuite.create_benchmark_model("buoyant_cavity")
+            CaseGenerator(model).generate_case_files(cdir)
+            BuiltInNumericalSolver(cdir, solver_name="buoyantSimpleFoam").solve_to_completion_sync(total_steps=30)
+
+            res_early = OpenFOAMFieldReader.reconstruct_structured_volume(cdir, model, time_phase=0.0)
+            res_late = OpenFOAMFieldReader.reconstruct_structured_volume(cdir, model, time_phase=1.0)
+            self.assertIsNotNone(res_early)
+            self.assertIsNotNone(res_late)
+            grid_early, t_early = res_early
+            grid_late, t_late = res_late
+            self.assertEqual(t_early, "10")
+            self.assertEqual(t_late, "30")
+            for arr_name in ("Velocity [m/s]", "Pressure [Pa]", "Total Pressure p0 [Pa]", "Q-Criterion [1/s^2]"):
+                self.assertIn(arr_name, grid_late.point_data)
 
 
 if __name__ == "__main__":

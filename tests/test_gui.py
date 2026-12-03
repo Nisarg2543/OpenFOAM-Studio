@@ -384,6 +384,31 @@ class TestGUIWidgets(unittest.TestCase):
         self.app.sendPostedEvents()
         self.app.processEvents()
 
+    def test_phase16_solver_to_viewport_real_field_bridge_gui(self):
+        from openfoam_studio.core.generator import CaseGenerator
+        from openfoam_studio.core.numerical_solver import BuiltInNumericalSolver
+
+        win = MainWindow()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cdir = Path(tmp_dir) / "live_case"
+            CaseGenerator(win.case_model).generate_case_files(cdir)
+            BuiltInNumericalSolver(cdir, solver_name="simpleFoam").solve_to_completion_sync(total_steps=30)
+
+            win.viewport.set_solved_case_directory(cdir)
+            self.assertIn("Solved Fields (t=30)", win.viewport.source_badge.text())
+            for m_idx in (2, 3, 4, 14, 22, 24):
+                win.viewport.mode_combo.setCurrentIndex(m_idx)
+
+            # Scrubbing Time Series slider selects earlier solved OpenFOAM directory (t=10)
+            win.viewport.time_slider.setValue(0)
+            self.assertIn("Solved Fields (t=10)", win.viewport.source_badge.text())
+
+        win.close()
+        win.deleteLater()
+        del win
+        self.app.sendPostedEvents()
+        self.app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

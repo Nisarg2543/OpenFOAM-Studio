@@ -46,6 +46,7 @@
 - [x] **Phase 13**: AST-Sandboxed Custom Field Expression Calculator (`field_calculator.py`), Continuous Adjoint Shape & Topology Sensitivity Engine + `system/optimisationDict` (`adjoint_optimizer.py`), and Reproducible Python CAE Macro Exporter (`macro_recorder.py`)
 - [x] **Phase 14**: Snapshot POD & Exact DMD Modal Decomposition (`rom_pod_dmd.py`), Hanning-FFT Spectral & Strouhal/OASPL Analyzer (`spectral_fft.py`), and 4-View Orthographic & Isometric SVG Quad-Sheet Exporter (`quad_storyboard.py`)
 - [x] **Phase 15**: Lossless Schema v2.0 `.foamproj` Persistence across all 16 Multiphysics Models (`project_manager.py`), Docked Mesh & Multiphysics Settings Inspectors (`property_panel.py`, `model_tree.py`), and Universal `ModifyAttributeCommand` Undo/Redo (`commands.py`)
+- [x] **Phase 16**: Multi-Stage OpenFOAM Execution Pipeline (`blockMesh` -> `topoSet` -> `setFields` -> `mpirun` in `runner.py` & `docker_runner.py`), Vectorized Chorin-Projection Navier-Stokes PDE Solver writing genuine OpenFOAM ASCII Time Directories (`numerical_solver.py`), and Live Solved-Field Bridge into `Viewport3D` (`foam_field_reader.py`)
 
 ---
 
