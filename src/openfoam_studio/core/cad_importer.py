@@ -47,11 +47,11 @@ class CADImporter:
 
         patches: Dict[str, pv.PolyData] = {}
         if inlet_idx.size > 0:
-            patches["inlet"] = mesh.extract_cells(inlet_idx).extract_surface()
+            patches["inlet"] = mesh.extract_cells(inlet_idx).extract_surface(algorithm="dataset_surface")
         if outlet_idx.size > 0:
-            patches["outlet"] = mesh.extract_cells(outlet_idx).extract_surface()
+            patches["outlet"] = mesh.extract_cells(outlet_idx).extract_surface(algorithm="dataset_surface")
         if wall_idx.size > 0:
-            patches["walls"] = mesh.extract_cells(wall_idx).extract_surface()
+            patches["walls"] = mesh.extract_cells(wall_idx).extract_surface(algorithm="dataset_surface")
         if not patches:
             patches["body"] = mesh
         return patches

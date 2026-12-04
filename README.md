@@ -46,7 +46,8 @@
 - **End-to-End Numerical Solver, OpenCASCADE CAD Pipeline & Headless CLI (v3.0.0)**:
   - **Multi-Stage Execution & Chorin-Projection PDE Solver (`runner.py`, `numerical_solver.py`)**: Chains `blockMesh` → `topoSet` → `setFields` → `mpirun` for native/Docker OpenFOAM, or runs a built-in Chorin-projection Navier-Stokes + Jacobi Pressure-Poisson solver writing genuine OpenFOAM ASCII time directories loaded live into all 27 ParaView+ filters.
   - **OpenCASCADE STEP/IGES Tessellation & Native `sampleDict` (`cad_importer.py`, `generator.py`)**: Extracts true 2D triangle `PolyData` from `.step`/`.iges`/`.stl` via Gmsh OpenCASCADE, stages `constant/triSurface/*.stl` for `snappyHexMesh`, and generates `system/sampleDict` + runtime `yPlus`, `wallShearStress`, and `probes` function objects.
-  - **Zero-Display Headless CLI (`cli.py`)**: Run `python main.py --headless --benchmark naca0012_airfoil --solve --export-html` in CI, Docker, or SLURM clusters without an X11/Wayland/Aqua display server.
+  - **Zero-Display Headless CLI (`cli.py`)**: Run `python main.py --headless --benchmark naca0012_airfoil --solve --export-html --export-anim` in CI, Docker, or SLURM clusters without an X11/Wayland/Aqua display server.
+  - **3D Adaptive Mesh Refinement (`amr_estimator.py`), `checkMesh` Auditor (`checkmesh_auditor.py`) & Animated Flow Movies (`animation_exporter.py`)**: Computes 3D Kelly-Hessian AMR sensors (`dynamicRefineFvMesh`, Filter #28, `Ctrl+Shift+R`), audits official OpenFOAM non-orthogonality/skewness/CFL limits (`Ctrl+Shift+K`), and exports zero-codec looping SMIL-animated `.svg` flow movies.
 
 ---
 

@@ -427,6 +427,31 @@ class TestGUIWidgets(unittest.TestCase):
         self.app.sendPostedEvents()
         self.app.processEvents()
 
+    def test_phase19_checkmesh_amr_and_anim_gui(self):
+        win = MainWindow()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            win.case_output_dir = Path(tmp_dir)
+            win.action_run_checkmesh_audit()
+            self.assertIn("Finite-Volume Orthogonality & Skewness Checks", win.diagnostics_view.toPlainText())
+
+            win.action_run_amr_estimator()
+            self.assertEqual(win.viewport.mode_combo.currentIndex(), 27)
+            self.assertIn("Adaptive Mesh Refinement (AMR)", win.diagnostics_view.toPlainText())
+            items = [win.dict_editor.file_list.item(i).text() for i in range(win.dict_editor.file_list.count())]
+            self.assertIn("constant/dynamicMeshDict", items)
+            win.dict_editor.file_list.setCurrentRow(items.index("constant/dynamicMeshDict"))
+            self.assertTrue(win.dict_editor.validate_current_buffer())
+
+            win.action_export_transient_animation()
+            self.assertIn("Animated Transient Flow & Vortex-Shedding Movie Exported", win.diagnostics_view.toPlainText())
+            self.assertEqual(len(list(Path(tmp_dir).glob("*_Transient_Animation.svg"))), 1)
+
+        win.close()
+        win.deleteLater()
+        del win
+        self.app.sendPostedEvents()
+        self.app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

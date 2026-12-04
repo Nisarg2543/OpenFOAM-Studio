@@ -52,6 +52,9 @@ from openfoam_studio.core.macro_recorder import PythonMacroExporter
 from openfoam_studio.core.rom_pod_dmd import ReducedOrderModelEngine
 from openfoam_studio.core.spectral_fft import SpectralFFTAnalyzer
 from openfoam_studio.core.quad_storyboard import QuadStoryboardExporter
+from openfoam_studio.core.amr_estimator import AdaptiveMeshRefinementEngine
+from openfoam_studio.core.checkmesh_auditor import CheckMeshAuditor
+from openfoam_studio.core.animation_exporter import TransientAnimationExporter
 
 
 class MainWindow(QMainWindow):
@@ -316,6 +319,18 @@ class MainWindow(QMainWindow):
         btn_diag_quad.clicked.connect(self.action_export_quad_storyboard)
         diag_toolbar3.addWidget(btn_diag_quad)
 
+        btn_diag_chkmesh = QPushButton("checkMesh FVM Auditor")
+        btn_diag_chkmesh.clicked.connect(self.action_run_checkmesh_audit)
+        diag_toolbar3.addWidget(btn_diag_chkmesh)
+
+        btn_diag_amr = QPushButton("3D AMR Sensor & dynamicRefine")
+        btn_diag_amr.clicked.connect(self.action_run_amr_estimator)
+        diag_toolbar3.addWidget(btn_diag_amr)
+
+        btn_diag_anim = QPushButton("Export Flow Movie (.svg)")
+        btn_diag_anim.clicked.connect(self.action_export_transient_animation)
+        diag_toolbar3.addWidget(btn_diag_anim)
+
         diag_toolbar3.addStretch()
         diag_layout.addLayout(diag_toolbar3)
 
@@ -408,6 +423,10 @@ class MainWindow(QMainWindow):
         act_export_quad.triggered.connect(self.action_export_quad_storyboard)
         file_menu.addAction(act_export_quad)
 
+        act_export_anim = QAction("Export Animated &Transient Flow Movie (.svg)...", self)
+        act_export_anim.triggered.connect(self.action_export_transient_animation)
+        file_menu.addAction(act_export_anim)
+
         file_menu.addSeparator()
 
         act_exit = QAction("E&xit", self)
@@ -462,6 +481,16 @@ class MainWindow(QMainWindow):
         act_gci.setShortcut("Ctrl+Shift+G")
         act_gci.triggered.connect(self.action_run_grid_convergence_study)
         mesh_menu.addAction(act_gci)
+
+        act_chkmesh = QAction("Run OpenFOAM &checkMesh FVM Topology Audit...", self)
+        act_chkmesh.setShortcut("Ctrl+Shift+K")
+        act_chkmesh.triggered.connect(self.action_run_checkmesh_audit)
+        mesh_menu.addAction(act_chkmesh)
+
+        act_amr = QAction("Run 3D &Adaptive Mesh Refinement (AMR) Estimator...", self)
+        act_amr.setShortcut("Ctrl+Shift+R")
+        act_amr.triggered.connect(self.action_run_amr_estimator)
+        mesh_menu.addAction(act_amr)
 
         # --- Solver Menu ---
         solver_menu = menu_bar.addMenu("&Study")
@@ -1342,6 +1371,69 @@ class MainWindow(QMainWindow):
         )
         self._show_docked_diagnostics(html)
         self.status_bar.showMessage(f"Exported 4-View Engineering Quad-Sheet: {svg_path.name}")
+
+    def action_run_checkmesh_audit(self):
+        """Run official OpenFOAM checkMesh non-orthogonality, skewness, determinant & CFL audit."""
+        rep = CheckMeshAuditor.audit_case_mesh(self.case_model)
+        rows = "".join(
+            f"• <span style='color:{'#00E676' if ok else '#FF5252'};'><b>{'PASS' if ok else 'WARN'}</b></span> "
+            f"&mdash; <b>{label}:</b> {detail}<br>"
+            for label, ok, detail in rep.checks
+        )
+        verdict = "MESH OK (0 Failed Checks)" if rep.passed_checkmesh else "REFINEMENT / GRADING ADJUSTMENT ADVISED"
+        html = (
+            f"<b>OpenFOAM <code>checkMesh</code> Finite-Volume Topology &amp; Stability Auditor</b><br>"
+            f"• <b>Case:</b> {rep.case_name} &nbsp;|&nbsp; <b>Structured Hexahedra:</b> {rep.total_hex_cells:,} cells<br>"
+            f"• <b>Overall checkMesh Verdict:</b> <span style='color:#00E676;'><b>{verdict}</b></span><br>"
+            f"• <b>Convective Courant Number (CFL):</b> {rep.convective_cfl:.4f} &nbsp;|&nbsp; "
+            f"<b>Recommended <code>snGradSchemes</code>:</b> <code>{rep.recommended_sn_grad_scheme}</code><br><br>"
+            f"<b>Finite-Volume Orthogonality &amp; Skewness Checks:</b><br>{rows}"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(
+            f"checkMesh Audit: Max Non-Ortho = {rep.max_non_orthogonality_deg:.1f} deg, Max Skew = {rep.max_skewness:.3f}"
+        )
+
+    def action_run_amr_estimator(self):
+        """Evaluate 3D Kelly-Hessian AMR sensor eta(x) and write dynamicRefineFvMesh dictionary."""
+        CaseGenerator(self.case_model).generate_case_files(self.case_output_dir)
+        vol = self.viewport._build_3d_solution_volume()
+        rep = AdaptiveMeshRefinementEngine.compute_amr_sensor(
+            vol, self.case_model, case_output_dir=self.case_output_dir
+        )
+        self.dict_editor.set_case_directory(self.case_output_dir)
+        self.viewport.mode_combo.setCurrentIndex(27)
+
+        html = (
+            f"<b>3D Adaptive Mesh Refinement (AMR) Hessian Estimator &amp; <code>dynamicRefineFvMesh</code></b><br>"
+            f"• <b>Case:</b> {rep.case_name} &nbsp;|&nbsp; <b>Refinement Field:</b> <code>{rep.indicator_field_name}</code><br>"
+            f"• <b>Base Grid:</b> {rep.base_cell_count:,} cells &rarr; "
+            f"<b>Projected Post-AMR Octree Mesh:</b> <span style='color:#00E5FF;'><b>{rep.projected_amr_cells:,} cells</b></span> "
+            f"(Max {rep.max_refinement_levels} levels)<br>"
+            f"• <b>Flagged for Octant Splitting (&eta; &ge; {rep.lower_refine_threshold}):</b> {rep.refined_fraction_pct:.1f}% &nbsp;|&nbsp; "
+            f"<b>Eligible for Coarsening (&eta; &le; {rep.unrefine_threshold}):</b> {rep.coarsened_fraction_pct:.1f}%<br>"
+            f"• <b>Predicted Discretization Error Reduction:</b> "
+            f"<span style='color:#00E676;'><b>-{rep.predicted_truncation_error_drop_pct:.1f}%</b></span><br>"
+            f"• <b>Generated AMR Dictionary:</b> <code>{rep.dynamic_mesh_dict_path}</code>"
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(
+            f"AMR Estimator: {rep.base_cell_count:,} -> {rep.projected_amr_cells:,} cells (-{rep.predicted_truncation_error_drop_pct:.1f}% error)"
+        )
+
+    def action_export_transient_animation(self):
+        """Export a self-contained looping SMIL-animated SVG transient flow movie."""
+        self.case_output_dir.mkdir(parents=True, exist_ok=True)
+        anim_path = self.case_output_dir / f"{self.case_model.case_name}_Transient_Animation.svg"
+        TransientAnimationExporter.export_animated_svg(self.case_model, anim_path)
+        html = (
+            f"<b>Animated Transient Flow &amp; Vortex-Shedding Movie Exported</b><br>"
+            f"• <b>Saved Animated Vector Movie (.svg):</b> <code>{anim_path}</code><br>"
+            f"• <b>Playback:</b> Open directly in any web browser (Safari, Chrome, Firefox) for 60 FPS looping "
+            f"Lagrangian tracer advection and von Kármán wake vortex shedding."
+        )
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(f"Exported Animated Flow Movie: {anim_path.name}")
 
     def action_build_mesh(self):
         """Run Gmsh to generate 3D mesh file."""

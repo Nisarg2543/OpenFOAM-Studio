@@ -27,6 +27,7 @@ from openfoam_studio.core.probes import ProbeExtractor
 from openfoam_studio.core.project_manager import ProjectManager
 from openfoam_studio.core.quad_storyboard import QuadStoryboardExporter
 from openfoam_studio.core.uncertainty_quantification import UncertaintyQuantificationEngine
+from openfoam_studio.core.animation_exporter import TransientAnimationExporter
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -46,6 +47,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--export-html", action="store_true", help="Export interactive HTML5 + Vector SVG report.")
     parser.add_argument("--export-quad", action="store_true", help="Export 4-view orthographic SVG quad-sheet.")
     parser.add_argument("--export-macro", action="store_true", help="Export reproducible Python automation macro.")
+    parser.add_argument("--export-anim", action="store_true", help="Export looping SMIL-animated SVG flow movie.")
     return parser
 
 
@@ -145,5 +147,11 @@ def run_cli(argv: Optional[List[str]] = None, version: str = "3.0.0") -> int:
             model, case_dir / f"reproduce_{model.case_name.lower()}.py"
         )
         print(f"[CLI] Exported Python Macro -> {macro_path}")
+
+    if args.export_anim:
+        anim_path = TransientAnimationExporter.export_animated_svg(
+            model, case_dir / f"{model.case_name}_Transient_Animation.svg"
+        )
+        print(f"[CLI] Exported Animated Flow Movie -> {anim_path}")
 
     return 0

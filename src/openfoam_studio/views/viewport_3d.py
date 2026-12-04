@@ -18,6 +18,7 @@ from openfoam_studio.core.field_calculator import FieldExpressionCalculator
 from openfoam_studio.core.adjoint_optimizer import AdjointSensitivityEngine
 from openfoam_studio.core.rom_pod_dmd import ReducedOrderModelEngine
 from openfoam_studio.core.foam_field_reader import OpenFOAMFieldReader
+from openfoam_studio.core.amr_estimator import AdaptiveMeshRefinementEngine
 from openfoam_studio.models.case_model import CaseModel
 
 
@@ -82,6 +83,7 @@ class Viewport3D(QWidget):
             "ParaView+ Custom Field Expression Slice",
             "ParaView+ 3D Adjoint Shape Sensitivity Map (dJ/dn)",
             "ParaView+ 3D Coherent POD Mode 1 Iso-Structures",
+            "ParaView+ 3D Adaptive Mesh Refinement (AMR) Sensor",
         ])
         self.mode_combo.currentIndexChanged.connect(self._on_display_mode_changed)
         toolbar_top.addWidget(self.mode_combo)
@@ -548,6 +550,9 @@ class Viewport3D(QWidget):
 
         elif index == 26:  # ParaView+ 3D Coherent POD Mode 1 Iso-Structures
             self._display_pod_coherent_mode()
+
+        elif index == 27:  # ParaView+ 3D Adaptive Mesh Refinement (AMR) Sensor
+            self._display_amr_sensor()
 
         if index >= 2 and index != 22:
             if hasattr(self, "chk_overlay_streamlines") and self.chk_overlay_streamlines.isChecked() and index != 4:
@@ -1436,6 +1441,33 @@ class Viewport3D(QWidget):
             )
         if "obstacle" in self.patch_meshes:
             self.plotter.add_mesh(self.patch_meshes["obstacle"], color="#FFD54F", opacity=0.90)
+        self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
+
+    def _display_amr_sensor(self):
+        """Render 3D Adaptive Mesh Refinement (AMR) Hessian gradient indicator eta in [0, 1]."""
+        if not self.current_model or not self.domain_mesh:
+            return
+        vol = self._build_3d_solution_volume()
+        AdaptiveMeshRefinementEngine.compute_amr_sensor(vol, self.current_model)
+        cmap = self._resolve_colormap("inferno")
+
+        origin, normal = self._get_cut_origin_and_normal()
+        sliced = vol.slice(normal=normal, origin=origin)
+        self.plotter.add_mesh(
+            sliced,
+            scalars=AdaptiveMeshRefinementEngine.ARRAY_AMR_SENSOR,
+            cmap=cmap,
+            clim=[0.0, 1.0],
+            show_edges=True,
+            show_scalar_bar=True,
+            scalar_bar_args={"title": "AMR Gradient Sensor eta [0-1]"},
+        )
+
+        ref_shell = vol.contour(isosurfaces=[0.38], scalars=AdaptiveMeshRefinementEngine.ARRAY_AMR_SENSOR)
+        if ref_shell.n_points > 0:
+            self.plotter.add_mesh(ref_shell, color="#00E5FF", style="wireframe", line_width=1.8, opacity=0.8)
+        if "obstacle" in self.patch_meshes:
+            self.plotter.add_mesh(self.patch_meshes["obstacle"], color="#FFD54F", opacity=0.9)
         self.plotter.add_mesh(self.domain_mesh.outline(), color="white", line_width=2)
 
     def _display_mesh_quality(self, metric: str = "AspectRatio"):

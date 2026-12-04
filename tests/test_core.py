@@ -55,6 +55,9 @@ from openfoam_studio.core.numerical_solver import BuiltInNumericalSolver
 from openfoam_studio.core.runner import OpenFOAMRunner
 from openfoam_studio.core.cad_importer import CADImporter
 from openfoam_studio.cli import run_cli
+from openfoam_studio.core.amr_estimator import AdaptiveMeshRefinementEngine
+from openfoam_studio.core.checkmesh_auditor import CheckMeshAuditor
+from openfoam_studio.core.animation_exporter import TransientAnimationExporter
 import openfoam_studio
 
 
@@ -1163,6 +1166,63 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
             timeout=15,
         )
         self.assertIn("OpenFOAM Studio 3.0.0", proc.stdout)
+
+    def test_amr_hessian_estimator_and_dynamic_refine_dict(self):
+        import pyvista as pv
+        model = BenchmarkSuite.create_benchmark_model("dam_break_vof")
+        xx, yy, zz = np.meshgrid(
+            np.linspace(0, model.geometry.length, 16),
+            np.linspace(0, model.geometry.height, 12),
+            np.linspace(0, model.geometry.depth, 3),
+            indexing="ij",
+        )
+        grid = pv.StructuredGrid(xx, yy, zz)
+        pts = grid.points
+        grid["Velocity [m/s]"] = np.sin(np.pi * pts[:, 0]) * 2.5
+        grid["Pressure [Pa]"] = (1.0 - pts[:, 1]) * 9810.0
+        grid["Vorticity [1/s]"] = np.abs(np.cos(2.0 * np.pi * pts[:, 0])) * 15.0
+        grid["Temperature [K]"] = np.full(grid.n_points, 300.0)
+        grid["alpha.water [-]"] = np.where(pts[:, 0] < 0.4, 1.0, 0.0)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            rep = AdaptiveMeshRefinementEngine.compute_amr_sensor(grid, model, case_output_dir=Path(tmp_dir))
+            self.assertIn(AdaptiveMeshRefinementEngine.ARRAY_AMR_SENSOR, grid.point_data)
+            eta = np.asarray(grid.point_data[AdaptiveMeshRefinementEngine.ARRAY_AMR_SENSOR])
+            self.assertGreaterEqual(float(np.min(eta)), 0.0)
+            self.assertLessEqual(float(np.max(eta)), 1.0)
+            self.assertGreaterEqual(rep.projected_amr_cells, rep.base_cell_count)
+            dm_file = Path(rep.dynamic_mesh_dict_path)
+            self.assertTrue(dm_file.exists())
+            val = OpenFOAMDictValidator.validate_text(dm_file.read_text(encoding="utf-8"), "constant/dynamicMeshDict")
+            self.assertTrue(val.is_valid, msg=f"AMR dynamicMeshDict errors: {val.issues}")
+            self.assertEqual(val.warning_count, 0, msg=f"AMR dynamicMeshDict warnings: {val.issues}")
+
+    def test_checkmesh_auditor_all_30_cases(self):
+        for b_id, _, _ in BenchmarkSuite.BENCHMARK_LIST:
+            model = BenchmarkSuite.create_benchmark_model(b_id)
+            rep = CheckMeshAuditor.audit_case_mesh(model)
+            self.assertTrue(rep.passed_checkmesh, msg=f"checkMesh failed on {b_id}: {rep.checks}")
+            self.assertLess(rep.max_non_orthogonality_deg, 70.0)
+            self.assertLess(rep.max_skewness, 4.0)
+
+    def test_animated_transient_svg_movie_export(self):
+        import io
+        import xml.etree.ElementTree as ET
+        from contextlib import redirect_stdout
+
+        model = BenchmarkSuite.create_benchmark_model("cylinder_crossflow")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            anim_file = TransientAnimationExporter.export_animated_svg(model, Path(tmp_dir) / "flow_movie.svg")
+            self.assertTrue(anim_file.exists())
+            svg_txt = anim_file.read_text(encoding="utf-8")
+            ET.fromstring(svg_txt)
+            self.assertIn("animateMotion", svg_txt)
+
+            out_cli = Path(tmp_dir) / "cli_anim"
+            with redirect_stdout(io.StringIO()):
+                rc = run_cli(["--headless", "--benchmark", "cylinder_crossflow", "--output", str(out_cli), "--export-anim"])
+            self.assertEqual(rc, 0)
+            self.assertEqual(len(list(out_cli.rglob("*_Transient_Animation.svg"))), 1)
 
 
 if __name__ == "__main__":
