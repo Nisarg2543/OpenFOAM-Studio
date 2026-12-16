@@ -73,8 +73,10 @@ class SolverEnvironmentInspector:
 
         if native_solvers:
             backend = "Native OpenFOAM Binary Engine"
+        elif docker_running and foam_images:
+            backend = f"Docker / OrbStack Container Engine ({foam_images[0]})"
         elif docker_running:
-            backend = "Docker / OrbStack Container Engine"
+            backend = "Built-In Numerical Solver (Docker running; pull opencfd/openfoam-default for container solves)"
         else:
             backend = "Built-In Verification Solver Engine (Install OpenFOAM or Docker for full FVM execution)"
 

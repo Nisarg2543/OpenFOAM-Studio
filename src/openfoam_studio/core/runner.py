@@ -8,6 +8,7 @@ Supports three execution backends seamlessly:
 """
 
 import json
+import os
 import re
 import shutil
 from datetime import datetime, timezone
@@ -89,12 +90,13 @@ class OpenFOAMRunner(QObject):
             else self.build_execution_pipeline(self.case_dir, command)
         )
 
-        if self.is_openfoam_available(command) and self.is_openfoam_available("blockMesh"):
+        backend_override = os.environ.get("OPENFOAM_STUDIO_BACKEND", "").strip().lower()
+        if backend_override != "builtin" and self.is_openfoam_available(command) and self.is_openfoam_available("blockMesh"):
             stage_names = " -> ".join(s[0] for s in pipeline)
             self.log_received.emit(f"[EXEC] Running native OpenFOAM pipeline: {stage_names}\n")
             self._pipeline_queue = list(pipeline)
             self._start_next_pipeline_stage()
-        elif DockerRunner.is_docker_available():
+        elif backend_override != "builtin" and DockerRunner.is_container_solver_ready():
             stage_names = " -> ".join(s[0] for s in pipeline)
             self.log_received.emit(f"[EXEC] Running containerized OpenFOAM pipeline: {stage_names}\n")
             docker_cmd = DockerRunner.get_pipeline_command(pipeline, self.case_dir)
@@ -102,7 +104,7 @@ class OpenFOAMRunner(QObject):
             self._start_next_pipeline_stage()
         else:
             self.log_received.emit(
-                f"[INFO] Native '{command}' and Docker daemon not detected. "
+                f"[INFO] Native '{command}' and OpenFOAM container image '{DockerRunner.DEFAULT_IMAGE}' not ready locally. "
                 f"Launching Built-In Chorin-Projection Numerical CFD Solver...\n"
             )
             self._run_numerical_pde_solver(command, self.case_dir)

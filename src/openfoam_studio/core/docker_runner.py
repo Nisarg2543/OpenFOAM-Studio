@@ -28,6 +28,28 @@ class DockerRunner:
             return False
 
     @classmethod
+    def is_image_available(cls, image: str = DEFAULT_IMAGE) -> bool:
+        """Check whether the requested OpenFOAM container image is already cached locally."""
+        docker_bin = shutil.which("docker") or shutil.which("podman")
+        if not docker_bin:
+            return False
+        try:
+            res = subprocess.run(
+                [docker_bin, "image", "inspect", image],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=2,
+            )
+            return res.returncode == 0
+        except Exception:
+            return False
+
+    @classmethod
+    def is_container_solver_ready(cls, image: str = DEFAULT_IMAGE) -> bool:
+        """True only when Docker/Podman daemon is responsive AND the OpenFOAM image is available locally."""
+        return cls.is_docker_available() and cls.is_image_available(image)
+
+    @classmethod
     def get_container_command(
         cls,
         command: str,

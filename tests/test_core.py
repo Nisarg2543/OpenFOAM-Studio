@@ -172,11 +172,18 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
         self.assertEqual(model.boundaries["inlet"].velocity, (50.0, 0.0, 0.0))
 
     def test_docker_runner_command_generation(self):
+        from unittest.mock import patch
+
         case_dir = Path("/tmp/foam_test")
         cmd = DockerRunner.get_container_command("simpleFoam", case_dir, args=["-parallel"])
         self.assertIn("run", cmd)
         self.assertIn("-v", cmd)
         self.assertIn("simpleFoam -parallel", cmd[-1])
+
+        # Docker daemon active without cached OpenFOAM image must not claim container readiness
+        with patch.object(DockerRunner, "is_docker_available", return_value=True), \
+             patch.object(DockerRunner, "is_image_available", return_value=False):
+            self.assertFalse(DockerRunner.is_container_solver_ready())
 
 
     def test_yplus_calculator(self):
