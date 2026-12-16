@@ -13,6 +13,11 @@ import sys
 import time
 from pathlib import Path
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 from openfoam_studio.models.case_model import CaseModel, BoundaryType, TurbulenceModelType, SolverType
 from openfoam_studio.core.generator import CaseGenerator
 from openfoam_studio.core.yplus_calculator import YPlusCalculator

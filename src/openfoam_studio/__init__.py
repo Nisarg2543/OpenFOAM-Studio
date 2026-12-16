@@ -18,6 +18,10 @@ _CLI_FLAGS = {
 
 def main() -> None:
     """Dispatch to zero-display Headless CLI when CLI flags are passed, else launch Desktop GUI."""
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     if any(arg in _CLI_FLAGS or arg.startswith(("--benchmark=", "--project=")) for arg in sys.argv[1:]):
         from openfoam_studio.cli import run_cli
         sys.exit(run_cli(sys.argv[1:], version=__version__))

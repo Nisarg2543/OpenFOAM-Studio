@@ -18,6 +18,8 @@ jobs:
     env:
       QT_QPA_PLATFORM: offscreen
       PYVISTA_OFF_SCREEN: "true"
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
 
     steps:
       - name: Checkout repository
@@ -29,7 +31,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libgl1 \
+            libglu1-mesa \
             libegl1 \
+            libxrender1 \
+            libxcursor1 \
+            libxft2 \
+            libxi6 \
             libxkbcommon-x11-0 \
             libxcb-icccm4 \
             libxcb-image0 \
@@ -46,8 +53,8 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Set up Python 3.12
-        run: uv python install 3.12
+      - name: Set up Python 3.13
+        run: uv python install 3.13
 
       - name: Install dependencies
         run: uv sync
