@@ -140,6 +140,9 @@ class SolverSettings:
     convergence_tolerance_omega: float = 1e-4
     convergence_tolerance_t: float = 1e-4
     num_processors: int = 1             # Parallel decomposition
+    pin_pressure_reference: bool = False  # Emits pRefCell 0; pRefValue 0; in fvSolution
+    adjust_time_step: bool = False        # Adaptive Courant time-stepping in controlDict
+    max_courant: float = 0.8              # Target maxCo when adjust_time_step is True
 
 
 @dataclass

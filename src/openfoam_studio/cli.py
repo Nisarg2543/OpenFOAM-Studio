@@ -28,6 +28,7 @@ from openfoam_studio.core.project_manager import ProjectManager
 from openfoam_studio.core.quad_storyboard import QuadStoryboardExporter
 from openfoam_studio.core.uncertainty_quantification import UncertaintyQuantificationEngine
 from openfoam_studio.core.animation_exporter import TransientAnimationExporter
+from openfoam_studio.core.preflight_validator import PreflightValidator
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -48,6 +49,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--export-quad", action="store_true", help="Export 4-view orthographic SVG quad-sheet.")
     parser.add_argument("--export-macro", action="store_true", help="Export reproducible Python automation macro.")
     parser.add_argument("--export-anim", action="store_true", help="Export looping SMIL-animated SVG flow movie.")
+    parser.add_argument("--preflight", action="store_true", help="Run 10-rule pre-solve CFD physics & BC preflight audit.")
+    parser.add_argument("--auto-fix", action="store_true", help="Automatically remediate preflight physics/BC findings.")
     return parser
 
 
@@ -80,6 +83,17 @@ def run_cli(argv: Optional[List[str]] = None, version: str = "3.0.0") -> int:
     else:
         parser.print_help()
         return 0
+
+    if args.auto_fix:
+        applied = PreflightValidator.auto_fix(model)
+        for msg in applied:
+            print(f"[CLI Auto-Fix] {msg}")
+
+    if args.preflight:
+        pf_report = PreflightValidator.validate(model)
+        print(PreflightValidator.format_text_report(pf_report))
+        if not pf_report.passed:
+            return 2
 
     case_dir = out_root / model.case_name
     dicts = CaseGenerator(model).generate_case_files(case_dir)

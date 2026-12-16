@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QPushButton, QLabel, QMenuBar, QMenu, QComboBox, QProgressBar
 )
 from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QAction, QFont, QKeySequence
+from PySide6.QtGui import QAction, QFont, QIcon, QKeySequence
 
 from openfoam_studio.models.case_model import CaseModel
 from openfoam_studio.views.model_tree import ModelTreeWidget
@@ -20,6 +20,7 @@ from openfoam_studio.views.probe_plot import ProbePlotWidget
 from openfoam_studio.views.blockmesh_dialog import BlockMeshStudioDialog
 from openfoam_studio.views.snappy_refinement_dialog import SnappyRefinementDialog
 from openfoam_studio.views.dict_editor import DictionaryEditorWidget
+from openfoam_studio.views.command_palette import CommandPaletteBar, CommandPaletteItem
 from openfoam_studio.core.generator import CaseGenerator
 from openfoam_studio.core.mesh_builder import MeshBuilder
 from openfoam_studio.core.runner import OpenFOAMRunner
@@ -55,95 +56,36 @@ from openfoam_studio.core.quad_storyboard import QuadStoryboardExporter
 from openfoam_studio.core.amr_estimator import AdaptiveMeshRefinementEngine
 from openfoam_studio.core.checkmesh_auditor import CheckMeshAuditor
 from openfoam_studio.core.animation_exporter import TransientAnimationExporter
+from openfoam_studio.core.workspace_manager import WorkspaceManager
+from openfoam_studio.core.preferences import PreferencesManager
+from openfoam_studio.core.theme_manager import ThemeManager
+from openfoam_studio.core.preflight_validator import PreflightValidator
 
 
 class MainWindow(QMainWindow):
     """Primary GUI Window orchestrating the model tree, 3D viewport, properties, and solver runner."""
 
-    def __init__(self):
+    def __init__(self, preferences_path: Path | None = None):
         super().__init__()
         self.setWindowTitle("OpenFOAM Studio - Multiphysics CFD Model Builder")
         self.resize(1440, 900)
 
-        # Apply dark modern engineering theme
-        self.setStyleSheet("""
-            QMainWindow {
-                background-color: #121214;
-            }
-            QMenuBar {
-                background-color: #18181C;
-                color: #DDD;
-                border-bottom: 1px solid #282832;
-                font-size: 13px;
-            }
-            QMenuBar::item:selected {
-                background-color: #2D2D38;
-            }
-            QMenu {
-                background-color: #1E1E24;
-                color: #EEE;
-                border: 1px solid #33333F;
-            }
-            QMenu::item:selected {
-                background-color: #0E639C;
-            }
-            QToolBar {
-                background-color: #18181C;
-                border-bottom: 1px solid #262630;
-                spacing: 8px;
-                padding: 4px;
-            }
-            QToolButton {
-                background: #25252B;
-                color: #EEE;
-                border: 1px solid #383842;
-                border-radius: 4px;
-                padding: 5px 12px;
-                font-weight: 500;
-            }
-            QToolButton:hover {
-                background: #33333D;
-                border-color: #007ACC;
-            }
-            QToolButton:pressed {
-                background: #0E639C;
-            }
-            QDockWidget {
-                color: #EEE;
-                font-weight: bold;
-            }
-            QDockWidget::title {
-                background: #1C1C22;
-                padding: 6px;
-                border-bottom: 1px solid #2C2C34;
-            }
-            QTabWidget::pane {
-                border: 1px solid #2D2D35;
-                background-color: #141416;
-            }
-            QTabBar::tab {
-                background: #1E1E24;
-                color: #AAA;
-                padding: 6px 14px;
-                border: 1px solid #2A2A32;
-                border-bottom: none;
-            }
-            QTabBar::tab:selected {
-                background: #141416;
-                color: #FFF;
-                border-top: 2px solid #007ACC;
-            }
-            QStatusBar {
-                background: #18181C;
-                color: #888;
-                border-top: 1px solid #26262E;
-            }
-        """)
+        icon_file = ThemeManager.app_icon_path()
+        if icon_file.exists():
+            self.setWindowIcon(QIcon(str(icon_file)))
+
+        # Persistent user preferences & per-study writable workspace
+        self.prefs_manager = PreferencesManager(preferences_path)
+        self.preferences = self.prefs_manager.load()
+        self.workspace_root: Path = WorkspaceManager.ensure_writable_workspace(
+            self.preferences.workspace_root or None
+        )
+        self._manual_case_output_dir: Path | None = None
+        self._is_dirty: bool = False
 
         # Active state
         self.case_model = CaseModel()
         self.current_project_file: Path | None = None
-        self.case_output_dir = Path.cwd() / "case_output"
         self.command_stack = CommandStack()
         self.runner = OpenFOAMRunner(self)
         self.worker_manager = AsyncWorkerManager(self)
@@ -151,12 +93,28 @@ class MainWindow(QMainWindow):
         self._init_ui()
         self._init_menu_bar()
         self._init_connections()
+        self.apply_theme(self.preferences.theme, persist=False)
+        self._register_command_palette_items()
+        if not self.preferences.show_command_palette:
+            self.command_palette.hide()
 
         # Initial populate — start on Geometry & Domain so user can switch presets immediately
         self.model_tree.populate_from_model(self.case_model)
         self.property_panel.set_model(self.case_model)
         self.property_panel.show_node_properties("geometry", "domain")
         self._sync_case_combo_to_model()
+        self._refresh_window_title()
+
+    @property
+    def case_output_dir(self) -> Path:
+        """Return explicit override directory or `<workspace_root>/<sanitized_case_name>`."""
+        if self._manual_case_output_dir is not None:
+            return self._manual_case_output_dir
+        return WorkspaceManager.resolve_case_dir(self.case_model.case_name, self.workspace_root)
+
+    @case_output_dir.setter
+    def case_output_dir(self, value: Path | str | None) -> None:
+        self._manual_case_output_dir = Path(value) if value is not None else None
 
     def _init_ui(self):
         # Give the bottom-left corner to the Left Dock Area so the left panel (Model Builder + Settings)
@@ -164,9 +122,16 @@ class MainWindow(QMainWindow):
         self.setCorner(Qt.TopLeftCorner, Qt.LeftDockWidgetArea)
         self.setCorner(Qt.BottomLeftCorner, Qt.LeftDockWidgetArea)
 
-        # 1. Central 3D Viewport (Top-Right)
-        self.viewport = Viewport3D(self)
-        self.setCentralWidget(self.viewport)
+        # 1. Central Docked Command Bar (Ctrl+K) + 3D Viewport (Top-Right)
+        self.central_container = QWidget(self)
+        central_layout = QVBoxLayout(self.central_container)
+        central_layout.setContentsMargins(0, 0, 0, 0)
+        central_layout.setSpacing(0)
+        self.command_palette = CommandPaletteBar(self.central_container)
+        central_layout.addWidget(self.command_palette)
+        self.viewport = Viewport3D(self.central_container)
+        central_layout.addWidget(self.viewport, stretch=1)
+        self.setCentralWidget(self.central_container)
 
         # 2. Left Dock (Top): Model Builder (Workspace Tree)
         self.tree_dock = QDockWidget("Model Builder", self)
@@ -331,6 +296,14 @@ class MainWindow(QMainWindow):
         btn_diag_anim.clicked.connect(self.action_export_transient_animation)
         diag_toolbar3.addWidget(btn_diag_anim)
 
+        btn_diag_pf = QPushButton("Physics Preflight (10-Rule)")
+        btn_diag_pf.clicked.connect(self.action_run_physics_preflight)
+        diag_toolbar3.addWidget(btn_diag_pf)
+
+        btn_diag_pffix = QPushButton("Auto-Fix Preflight")
+        btn_diag_pffix.clicked.connect(self.action_autofix_physics_preflight)
+        diag_toolbar3.addWidget(btn_diag_pffix)
+
         diag_toolbar3.addStretch()
         diag_layout.addLayout(diag_toolbar3)
 
@@ -361,16 +334,19 @@ class MainWindow(QMainWindow):
         # 5. Toolbar Actions
         self._init_toolbar()
 
-        # 6. Status Bar + Non-Blocking Background Task Progress Bar
+        # 6. Status Bar + Workspace Indicator + Non-Blocking Background Task Progress Bar
         self.status_bar = QStatusBar(self)
         self.setStatusBar(self.status_bar)
+        self.workspace_label = QLabel(f"Workspace: {self.workspace_root}")
+        self.workspace_label.setStyleSheet("font-size: 11px; padding: 0 8px;")
+        self.status_bar.addPermanentWidget(self.workspace_label)
         self.task_progress = QProgressBar(self)
         self.task_progress.setRange(0, 100)
         self.task_progress.setMaximumWidth(210)
         self.task_progress.setTextVisible(True)
         self.task_progress.hide()
         self.status_bar.addPermanentWidget(self.task_progress)
-        self.status_bar.showMessage("Ready. Select boundary patches or click 'Run Solver' to start.")
+        self.status_bar.showMessage("Ready. Select boundary patches, press Ctrl+K, or click 'Run Solver' to start.")
 
     def _init_menu_bar(self):
         menu_bar = self.menuBar()
@@ -387,6 +363,13 @@ class MainWindow(QMainWindow):
         act_open.setShortcut(QKeySequence.Open)
         act_open.triggered.connect(self.action_open_project)
         file_menu.addAction(act_open)
+
+        self.recent_menu = file_menu.addMenu("Open &Recent")
+        self._rebuild_recent_projects_menu()
+
+        act_set_ws = QAction("Set &Workspace Directory...", self)
+        act_set_ws.triggered.connect(lambda: self.action_set_workspace_directory())
+        file_menu.addAction(act_set_ws)
 
         act_save = QAction("&Save Project (.foamproj)", self)
         act_save.setShortcut(QKeySequence.Save)
@@ -449,6 +432,12 @@ class MainWindow(QMainWindow):
         self.act_redo.setEnabled(False)
         edit_menu.addAction(self.act_redo)
 
+        edit_menu.addSeparator()
+        self.act_command_palette = QAction("Quick &Command & Asset Palette", self)
+        self.act_command_palette.setShortcut("Ctrl+K")
+        self.act_command_palette.triggered.connect(self.action_focus_command_palette)
+        edit_menu.addAction(self.act_command_palette)
+
         # --- Mesh Menu ---
         mesh_menu = menu_bar.addMenu("&Mesh")
 
@@ -503,6 +492,17 @@ class MainWindow(QMainWindow):
         act_stop.setShortcut("Shift+F5")
         act_stop.triggered.connect(self.action_stop_solver)
         solver_menu.addAction(act_stop)
+
+        solver_menu.addSeparator()
+
+        act_preflight = QAction("Run Pre-Solve &Physics & BC Preflight Audit...", self)
+        act_preflight.setShortcut("Ctrl+Shift+V")
+        act_preflight.triggered.connect(self.action_run_physics_preflight)
+        solver_menu.addAction(act_preflight)
+
+        act_pf_fix = QAction("Auto-&Fix Preflight Physics & BC Issues", self)
+        act_pf_fix.triggered.connect(self.action_autofix_physics_preflight)
+        solver_menu.addAction(act_pf_fix)
 
         solver_menu.addSeparator()
 
@@ -599,6 +599,22 @@ class MainWindow(QMainWindow):
         act_verify_async = QAction("Verify All 30 Benchmarks in &Background Thread...", self)
         act_verify_async.triggered.connect(self.action_verify_all_benchmarks_async)
         bench_menu.addAction(act_verify_async)
+
+        # --- View & Theme Menu ---
+        view_menu = menu_bar.addMenu("&View")
+        theme_menu = view_menu.addMenu("UI &Theme")
+        for t_id, t_label in ThemeManager.AVAILABLE_THEMES.items():
+            act_t = QAction(t_label, self)
+            act_t.triggered.connect(lambda checked=False, tid=t_id: self.apply_theme(tid, persist=True))
+            theme_menu.addAction(act_t)
+
+        act_toggle_palette = QAction("Focus &Quick Command Palette (Ctrl+K)", self)
+        act_toggle_palette.triggered.connect(self.action_focus_command_palette)
+        view_menu.addAction(act_toggle_palette)
+
+        act_view_reset = QAction("Reset &Docked 4-Pane Workspace Layout", self)
+        act_view_reset.triggered.connect(self.action_reset_workspace_layout)
+        view_menu.addAction(act_view_reset)
 
         # --- Help & Reference Menu ---
         help_menu = menu_bar.addMenu("&Help")
@@ -758,7 +774,13 @@ class MainWindow(QMainWindow):
         )
         solver_name = self.case_model.solver_settings.solver.value
         self.action_run.setText(f"▶ Run {solver_name}")
-        self.setWindowTitle(f"OpenFOAM Studio — {self.case_model.case_name}")
+        self._is_dirty = False
+        self._refresh_window_title()
+
+    def _refresh_window_title(self):
+        label = self.current_project_file.name if self.current_project_file else self.case_model.case_name
+        dirty_suffix = "*" if self._is_dirty else ""
+        self.setWindowTitle(f"OpenFOAM Studio — {label}{dirty_suffix}")
 
     def _on_model_modified(self):
         self.viewport.rebuild_scene_from_model(self.case_model)
@@ -774,6 +796,8 @@ class MainWindow(QMainWindow):
         )
         solver_name = self.case_model.solver_settings.solver.value
         self.action_run.setText(f"▶ Run {solver_name}")
+        self._is_dirty = True
+        self._refresh_window_title()
         self._update_undo_redo_actions()
 
     def _update_undo_redo_actions(self):
@@ -807,40 +831,226 @@ class MainWindow(QMainWindow):
         self._load_model_into_ui()
         self.status_bar.showMessage("Created new OpenFOAM study.")
 
-    def action_save_project(self):
+    def action_save_project(self, target_override: Path | None = None):
         """Save project to active .foamproj path or prompt for new."""
-        if self.current_project_file:
-            ProjectManager.save_project(self.case_model, self.current_project_file)
-            self.status_bar.showMessage(f"Saved: {self.current_project_file.name}")
+        target = Path(target_override) if target_override is not None else self.current_project_file
+        if target is not None:
+            saved_path = ProjectManager.save_project(self.case_model, target)
+            self.current_project_file = saved_path
+            self._is_dirty = False
+            self.preferences = self.prefs_manager.add_recent_project(saved_path)
+            self._rebuild_recent_projects_menu()
+            self._refresh_window_title()
+            self.status_bar.showMessage(f"Saved: {saved_path.name}")
         else:
             self.action_save_project_as()
 
-    def action_save_project_as(self):
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Save OpenFOAM Project", str(Path.cwd()), "OpenFOAM Project (*.foamproj)"
-        )
+    def action_save_project_as(self, target_override: Path | None = None):
+        if target_override is not None:
+            path = str(target_override)
+        else:
+            path, _ = QFileDialog.getSaveFileName(
+                self, "Save OpenFOAM Project", str(self.workspace_root), "OpenFOAM Project (*.foamproj)"
+            )
         if path:
-            saved_path = ProjectManager.save_project(self.case_model, Path(path))
-            self.current_project_file = saved_path
-            self.setWindowTitle(f"OpenFOAM Studio - {saved_path.name}")
-            self.status_bar.showMessage(f"Saved project: {saved_path.name}")
+            self.action_save_project(Path(path))
 
-    def action_open_project(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Open OpenFOAM Project", str(Path.cwd()), "OpenFOAM Project (*.foamproj)"
-        )
+    def action_open_project(self, filepath_override: Path | None = None):
+        if filepath_override is not None:
+            path = str(filepath_override)
+        else:
+            path, _ = QFileDialog.getOpenFileName(
+                self, "Open OpenFOAM Project", str(self.workspace_root), "OpenFOAM Project (*.foamproj)"
+            )
         if path:
             try:
-                loaded = ProjectManager.load_project(Path(path))
+                p = Path(path)
+                loaded = ProjectManager.load_project(p)
                 self.case_model = loaded
-                self.current_project_file = Path(path)
-                self.property_panel.set_model(self.case_model)
-                self.model_tree.populate_from_model(self.case_model)
-                self.viewport.rebuild_scene_from_model(self.case_model)
-                self.setWindowTitle(f"OpenFOAM Studio - {self.current_project_file.name}")
+                self.current_project_file = p.resolve()
+                self._load_model_into_ui()
+                self.preferences = self.prefs_manager.add_recent_project(self.current_project_file)
+                self._rebuild_recent_projects_menu()
                 self.status_bar.showMessage(f"Opened project: {self.current_project_file.name}")
             except Exception as e:
-                QMessageBox.critical(self, "Error Loading Project", str(e))
+                self._show_docked_diagnostics(f"<b style='color:#FF5252;'>Error Loading Project:</b> {e}")
+
+    def _rebuild_recent_projects_menu(self):
+        """Populate File -> Open Recent from persisted session preferences."""
+        if not hasattr(self, "recent_menu"):
+            return
+        self.recent_menu.clear()
+        recents = self.preferences.recent_projects
+        if not recents:
+            empty_act = QAction("(No recent .foamproj files)", self)
+            empty_act.setEnabled(False)
+            self.recent_menu.addAction(empty_act)
+            return
+        for r_str in recents:
+            rp = Path(r_str)
+            act_r = QAction(f"{rp.name}  ({rp.parent})", self)
+            act_r.triggered.connect(lambda checked=False, target=rp: self.action_open_project(target))
+            self.recent_menu.addAction(act_r)
+        self.recent_menu.addSeparator()
+        act_clear = QAction("Clear Recent Projects", self)
+        act_clear.triggered.connect(self.action_clear_recent_projects)
+        self.recent_menu.addAction(act_clear)
+
+    def action_clear_recent_projects(self):
+        self.preferences = self.prefs_manager.clear_recent_projects()
+        self._rebuild_recent_projects_menu()
+        self.status_bar.showMessage("Cleared recent projects history.")
+
+    def action_set_workspace_directory(self, directory_override: Path | None = None):
+        """Switch the active writable OpenFOAM Studio workspace root directory."""
+        if directory_override is not None:
+            folder = str(directory_override)
+        else:
+            folder = QFileDialog.getExistingDirectory(
+                self, "Select OpenFOAM Studio Workspace Root Directory", str(self.workspace_root)
+            )
+        if not folder:
+            return
+        self.workspace_root = WorkspaceManager.ensure_writable_workspace(Path(folder))
+        self._manual_case_output_dir = None
+        self.preferences = self.prefs_manager.set_workspace_root(self.workspace_root)
+        self.workspace_label.setText(f"Workspace: {self.workspace_root}")
+        self.status_bar.showMessage(f"Active workspace updated: {self.workspace_root}")
+
+    def apply_theme(self, theme_id: str, persist: bool = True):
+        """Apply a bundled QSS stylesheet (`dark_pro`, `light_clean`, `high_contrast`)."""
+        valid_id = theme_id if theme_id in ThemeManager.AVAILABLE_THEMES else "dark_pro"
+        qss = ThemeManager.load_stylesheet(valid_id)
+        if qss:
+            self.setStyleSheet(qss)
+        if hasattr(self, "diagnostics_view"):
+            self.diagnostics_view.setStyleSheet(ThemeManager.diagnostics_inline_style(valid_id))
+        if persist:
+            self.preferences = self.prefs_manager.set_theme(valid_id)
+            self.status_bar.showMessage(f"Applied UI Theme: {ThemeManager.AVAILABLE_THEMES[valid_id]}")
+
+    def action_focus_command_palette(self):
+        """Focus the docked Ctrl+K command & asset quick-launcher."""
+        self.command_palette.focus_palette()
+
+    def action_run_physics_preflight(self):
+        """Run the 10-rule pre-solve CFD physics & boundary-condition preflight audit."""
+        report = PreflightValidator.validate(self.case_model)
+        html = PreflightValidator.format_html_report(report)
+        self._show_docked_diagnostics(html)
+        verdict = "PASSED" if report.passed else f"{report.error_count} error(s)"
+        self.status_bar.showMessage(
+            f"Physics Preflight: {verdict}, {report.warning_count} warning(s) | Re = {report.reynolds_number:,.0f}"
+        )
+        return report
+
+    def action_autofix_physics_preflight(self):
+        """Automatically fix preflight physics & BC findings and refresh dictionaries/UI."""
+        applied = PreflightValidator.auto_fix(self.case_model)
+        if applied:
+            self._on_model_modified()
+            self.property_panel.show_node_properties(
+                self.property_panel.active_category, self.property_panel.active_key
+            )
+        report = PreflightValidator.validate(self.case_model)
+        html = PreflightValidator.format_html_report(report, applied_fixes=applied)
+        self._show_docked_diagnostics(html)
+        self.status_bar.showMessage(
+            f"Preflight Auto-Fix: Applied {len(applied)} remediation(s) -> {report.error_count} error(s) remaining."
+        )
+        return applied
+
+    def _apply_material_from_palette(self, material_key: str):
+        spec = MaterialLibrary.apply_to_model(self.case_model, material_key)
+        self._on_model_modified()
+        self.property_panel.show_node_properties("fluid", "properties")
+        self.status_bar.showMessage(f"Applied Material: {spec.name} (rho = {spec.density_kg_m3:g} kg/m^3)")
+
+    def _register_command_palette_items(self):
+        """Index all benchmarks, 3D filters, materials, wizards, themes, and CAE actions for Ctrl+K."""
+        items: list[CommandPaletteItem] = []
+
+        # 1. Core Studio Actions & Diagnostics
+        core_actions = [
+            ("act:preflight", "Run Physics & BC Preflight Audit (10-Rule)", "Check pressure datum, CFL, Mach, BCs", "preflight check validate error cfl", self.action_run_physics_preflight),
+            ("act:preflight_fix", "Auto-Fix Preflight Physics & BC Issues", "Apply pRefCell, CFL-safe dt, waveTransmissive", "autofix repair preflight", self.action_autofix_physics_preflight),
+            ("act:gen_dicts", "Generate OpenFOAM Dictionaries & HPC Scripts", "Export 0/, constant/, system/, Allrun", "export generate dictionaries foam", self.action_generate_case),
+            ("act:checkmesh", "Run OpenFOAM checkMesh FVM Topology Audit", "Non-orthogonality, skewness, determinant", "checkmesh mesh audit skewness", self.action_run_checkmesh_audit),
+            ("act:amr", "Run 3D Adaptive Mesh Refinement (AMR) Estimator", "Kelly-Hessian sensor & dynamicRefineFvMesh", "amr octree dynamic refine", self.action_run_amr_estimator),
+            ("act:gci", "Run Roache 3-Grid Convergence Index (GCI) Study", "Richardson extrapolation & order p", "gci grid convergence roache", self.action_run_grid_convergence_study),
+            ("act:pareto", "Run 2D Pareto Multi-Objective Optimizer (25-Pt DoE)", "Non-dominated trade-off frontier", "pareto optimize utopia doe", lambda: self.action_run_pareto_optimizer(False)),
+            ("act:uq", "Run 64-Sample LHS Uncertainty Quantification & Sobol", "95% CI & Sobol sensitivity indices", "uq sobol sensitivity monte carlo lhs", self.action_run_uq_sensitivity),
+            ("act:adjoint", "Run Continuous Adjoint Shape Sensitivity (dJ/dn)", "Surface morphing & system/optimisationDict", "adjoint shape topology sensitivity", self.action_run_adjoint_sensitivity),
+            ("act:pod_dmd", "Run Snapshot POD & Exact DMD Modal Analysis (ROM)", "Singular values & Strouhal eigenmodes", "pod dmd rom modal svd", self.action_run_pod_dmd_rom),
+            ("act:fft", "Run Unsteady FFT & Aeroacoustic Strouhal PSD", "Dominant frequency & Curle OASPL [dB]", "fft psd strouhal acoustics spl", self.action_run_spectral_fft),
+            ("act:integrals", "Compute ParaView+ Surface & Volume Integrals", "Mass flow, volumetric flux, pressure drop", "integrals flux pressure drop", self.action_paraview_surface_integrals),
+            ("act:export_html", "Export Interactive HTML5 + Vector SVG Report", "Standalone executive CFD report", "html report export svg", self.action_export_html_report),
+            ("act:export_quad", "Export 4-View Orthographic Blueprint (.svg)", "XY, XZ, YZ & 30-deg isometric quad sheet", "quad svg blueprint orthographic", self.action_export_quad_storyboard),
+            ("act:export_anim", "Export Looping Animated Flow Movie (.svg)", "60 FPS SMIL vector flow animation", "animation movie svg vortex", self.action_export_transient_animation),
+            ("act:export_macro", "Export Reproducible Python Automation Macro (.py)", "Headless script replay", "python macro script reproduce", self.action_export_python_macro),
+            ("act:verify_all", "Verify All 30 Canonical CFD Benchmarks", "Full 10-tier dictionary & physics suite", "verify all benchmarks test", self.action_verify_all_benchmarks),
+            ("act:guide", "Open Keyboard Shortcuts & CFD Reference Guide (F1)", "Solver matrix & shortcut cheat-sheet", "help guide shortcuts f1", self.action_show_engineering_guide),
+        ]
+        for aid, title, sub, kw, cb in core_actions:
+            items.append(CommandPaletteItem(aid, "Action", title, sub, kw, cb))
+
+        # 2. All 30 Canonical CFD Benchmarks
+        for b_id, b_tier, b_title in BenchmarkSuite.BENCHMARK_LIST:
+            items.append(CommandPaletteItem(
+                f"bench:{b_id}",
+                "Benchmark",
+                b_title,
+                b_tier,
+                f"{b_id} benchmark preset study",
+                lambda bid=b_id: self.action_load_and_verify_benchmark(bid),
+            ))
+
+        # 3. All 28 ParaView+ 3D Viewport Filters
+        for idx in range(self.viewport.mode_combo.count()):
+            f_text = self.viewport.mode_combo.itemText(idx)
+            items.append(CommandPaletteItem(
+                f"filter:{idx}",
+                "3D Filter",
+                f_text,
+                f"Viewport Mode #{idx + 1}",
+                "paraview filter slice contour streamline viewport 3d",
+                lambda m_idx=idx: self.viewport.mode_combo.setCurrentIndex(m_idx),
+            ))
+
+        # 4. All 28 Engineering Materials
+        for spec in MaterialLibrary.list_all():
+            items.append(CommandPaletteItem(
+                f"material:{spec.key}",
+                "Material",
+                spec.name,
+                f"{spec.category} | rho={spec.density_kg_m3:g} kg/m^3",
+                f"{spec.key} {spec.category} fluid solid medium {spec.notes}",
+                lambda mk=spec.key: self._apply_material_from_palette(mk),
+            ))
+
+        # 5. All 5 Turnkey Multiphysics Setup Wizards
+        for w_key, (w_title, _) in GuidedSetupWizardEngine.WIZARD_CATALOG.items():
+            items.append(CommandPaletteItem(
+                f"wizard:{w_key}",
+                "Wizard",
+                w_title,
+                "Turnkey Auto-Tuned Multiphysics Setup",
+                f"{w_key} wizard setup autotune",
+                lambda wk=w_key: self.action_run_guided_wizard(wk),
+            ))
+
+        # 6. UI Themes
+        for t_id, t_label in ThemeManager.AVAILABLE_THEMES.items():
+            items.append(CommandPaletteItem(
+                f"theme:{t_id}",
+                "Theme",
+                f"Switch UI Theme: {t_label}",
+                "Appearance & Accessibility",
+                f"theme appearance qss {t_id}",
+                lambda tid=t_id: self.apply_theme(tid, persist=True),
+            ))
+
+        self.command_palette.set_items(items)
 
     def action_import_cad(self, filepath_override: Path | None = None):
         """Import STL, STEP, or IGES CAD geometry via OpenCASCADE/PyVista and stage into constant/triSurface/."""
@@ -1562,8 +1772,13 @@ class MainWindow(QMainWindow):
         else:
             self.probe_plot.probe_type_combo.setCurrentIndex(0)
 
-        report = BenchmarkSuite.verify_benchmark(benchmark_id, self.case_output_dir)
-        self.dict_editor.set_case_directory(self.case_output_dir / self.case_model.case_name)
+        bench_root = (
+            self._manual_case_output_dir
+            if self._manual_case_output_dir is not None
+            else self.workspace_root
+        )
+        report = BenchmarkSuite.verify_benchmark(benchmark_id, bench_root)
+        self.dict_editor.set_case_directory(bench_root / self.case_model.case_name)
 
         checks_html = "".join(
             f"• <span style='color:{'#00E676' if ok else '#FF5252'};'><b>{'PASS' if ok else 'FAIL'}</b></span> — {name}: <i>{detail}</i><br>"
@@ -1587,18 +1802,28 @@ class MainWindow(QMainWindow):
 
     def action_verify_all_benchmarks(self):
         """Run automated verification across all 30 canonical CFD benchmarks in docked panel."""
-        reports = BenchmarkSuite.verify_all_benchmarks(self.case_output_dir)
+        bench_root = (
+            self._manual_case_output_dir
+            if self._manual_case_output_dir is not None
+            else self.workspace_root
+        )
+        reports = BenchmarkSuite.verify_all_benchmarks(bench_root)
         self._render_all_benchmarks_summary(reports)
 
     def action_verify_all_benchmarks_async(self):
         """Run all 30 canonical CFD benchmarks asynchronously on QThreadPool without blocking 60 FPS UI."""
+        bench_root = (
+            self._manual_case_output_dir
+            if self._manual_case_output_dir is not None
+            else self.workspace_root
+        )
         def _bg_verify(progress_cb=None):
             results = []
             total = len(BenchmarkSuite.BENCHMARK_LIST)
             for idx, (b_id, _, b_title) in enumerate(BenchmarkSuite.BENCHMARK_LIST, start=1):
                 if progress_cb:
                     progress_cb(int((idx - 1) * 100 / total), f"Verifying [{idx}/{total}] {b_title}...")
-                results.append(BenchmarkSuite.verify_benchmark(b_id, self.case_output_dir))
+                results.append(BenchmarkSuite.verify_benchmark(b_id, bench_root))
             return results
 
         self.worker_manager.submit(

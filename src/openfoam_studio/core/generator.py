@@ -590,6 +590,14 @@ timeFormat      general;
 timePrecision   6;
 
 runTimeModifiable true;
+{% if adjust_time_step %}
+
+adjustTimeStep  yes;
+
+maxCo           {{ max_courant }};
+
+maxDeltaT       1.0;
+{% endif %}
 
 functions
 {
@@ -750,12 +758,20 @@ PIMPLE
     nOuterCorrectors  1;
     nCorrectors       2;
     nNonOrthogonalCorrectors 0;
+{% if pin_pressure_ref %}
+    pRefCell        0;
+    pRefValue       0;
+{% endif %}
 }
 {% else %}
 SIMPLE
 {
     nNonOrthogonalCorrectors 0;
     consistent      yes;
+{% if pin_pressure_ref %}
+    pRefCell        0;
+    pRefValue       0;
+{% endif %}
 
     residualControl
     {
@@ -1581,6 +1597,8 @@ class CaseGenerator:
                 "end_time": self.model.solver_settings.end_time,
                 "delta_t": self.model.solver_settings.delta_t,
                 "write_interval": self.model.solver_settings.write_interval,
+                "adjust_time_step": self.model.solver_settings.adjust_time_step,
+                "max_courant": self.model.solver_settings.max_courant,
                 "force_coeffs_enabled": self.model.force_coeffs.enabled,
                 "force_patches": self.model.force_coeffs.patches,
                 "rho_ref": self.model.force_coeffs.rho_ref,
@@ -1609,6 +1627,7 @@ class CaseGenerator:
                 "is_multiphase": is_multiphase,
                 "is_thermal": is_thermal,
                 "is_transient": is_transient,
+                "pin_pressure_ref": self.model.solver_settings.pin_pressure_reference,
             }),
             ("system/blockMeshDict", "dictionary", "system", "blockMeshDict", {
                 "domain_type": self.model.geometry.domain_type,

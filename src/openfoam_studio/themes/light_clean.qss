@@ -1,0 +1,85 @@
+/* OpenFOAM Studio — Light Clean Daylight Studio Theme */
+QMainWindow, QWidget {
+    background-color: #F5F7FA;
+    color: #1F2328;
+}
+QMenuBar {
+    background-color: #FFFFFF;
+    color: #1F2328;
+    border-bottom: 1px solid #D0D7DE;
+    font-size: 13px;
+}
+QMenuBar::item:selected {
+    background-color: #EAEEEF;
+}
+QMenu {
+    background-color: #FFFFFF;
+    color: #1F2328;
+    border: 1px solid #D0D7DE;
+}
+QMenu::item:selected {
+    background-color: #0969DA;
+    color: #FFFFFF;
+}
+QToolBar {
+    background-color: #FFFFFF;
+    border-bottom: 1px solid #D0D7DE;
+    spacing: 8px;
+    padding: 4px;
+}
+QToolButton, QPushButton {
+    background-color: #FFFFFF;
+    color: #1F2328;
+    border: 1px solid #C5CDD5;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-weight: 500;
+}
+QToolButton:hover, QPushButton:hover {
+    background-color: #EFF3F8;
+    border-color: #0969DA;
+}
+QToolButton:pressed, QPushButton:pressed {
+    background-color: #0969DA;
+    color: #FFFFFF;
+}
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
+    background-color: #FFFFFF;
+    color: #1F2328;
+    border: 1px solid #C5CDD5;
+    border-radius: 4px;
+    padding: 3px 6px;
+}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
+    border: 1px solid #0969DA;
+}
+QDockWidget {
+    color: #1F2328;
+    font-weight: bold;
+}
+QDockWidget::title {
+    background-color: #EAEFF5;
+    padding: 6px;
+    border-bottom: 1px solid #D0D7DE;
+}
+QTabWidget::pane {
+    border: 1px solid #D0D7DE;
+    background-color: #FFFFFF;
+}
+QTabBar::tab {
+    background-color: #EAEFF5;
+    color: #57606A;
+    padding: 6px 14px;
+    border: 1px solid #D0D7DE;
+    border-bottom: none;
+}
+QTabBar::tab:selected {
+    background-color: #FFFFFF;
+    color: #0969DA;
+    border-top: 2px solid #0969DA;
+}
+QStatusBar {
+    background-color: #FFFFFF;
+    color: #57606A;
+    border-top: 1px solid #D0D7DE;
+}

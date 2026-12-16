@@ -1,0 +1,80 @@
+/* OpenFOAM Studio — High Contrast Accessibility Theme */
+QMainWindow, QWidget {
+    background-color: #000000;
+    color: #FFFFFF;
+}
+QMenuBar {
+    background-color: #000000;
+    color: #FFFFFF;
+    border-bottom: 2px solid #FFD600;
+    font-size: 13px;
+}
+QMenuBar::item:selected {
+    background-color: #FFD600;
+    color: #000000;
+}
+QMenu {
+    background-color: #000000;
+    color: #FFFFFF;
+    border: 2px solid #FFD600;
+}
+QMenu::item:selected {
+    background-color: #00E5FF;
+    color: #000000;
+}
+QToolBar {
+    background-color: #050508;
+    border-bottom: 2px solid #00E5FF;
+    spacing: 8px;
+    padding: 4px;
+}
+QToolButton, QPushButton {
+    background-color: #0A0A10;
+    color: #FFFFFF;
+    border: 2px solid #00E5FF;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-weight: 700;
+}
+QToolButton:hover, QPushButton:hover {
+    background-color: #FFD600;
+    color: #000000;
+    border-color: #FFFFFF;
+}
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
+    background-color: #000000;
+    color: #FFFFFF;
+    border: 2px solid #FFD600;
+    border-radius: 4px;
+    padding: 3px 6px;
+}
+QDockWidget {
+    color: #FFD600;
+    font-weight: bold;
+}
+QDockWidget::title {
+    background-color: #0A0A12;
+    padding: 6px;
+    border-bottom: 2px solid #FFD600;
+}
+QTabWidget::pane {
+    border: 2px solid #00E5FF;
+    background-color: #000000;
+}
+QTabBar::tab {
+    background-color: #0A0A12;
+    color: #FFFFFF;
+    padding: 6px 14px;
+    border: 1px solid #00E5FF;
+    border-bottom: none;
+}
+QTabBar::tab:selected {
+    background-color: #000000;
+    color: #FFD600;
+    border-top: 3px solid #FFD600;
+}
+QStatusBar {
+    background-color: #000000;
+    color: #FFD600;
+    border-top: 2px solid #FFD600;
+}

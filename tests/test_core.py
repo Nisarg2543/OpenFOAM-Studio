@@ -717,7 +717,8 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
     def test_engineering_reference_guide_content(self):
         html = EngineeringReferenceGuide.render_html_guide("2.0.0")
         self.assertIn("OpenFOAM Studio v2.0.0", html)
-        self.assertEqual(len(EngineeringReferenceGuide.SHORTCUTS), 12)
+        self.assertGreaterEqual(len(EngineeringReferenceGuide.SHORTCUTS), 14)
+        self.assertIn("Ctrl+K", html)
         self.assertEqual(len(EngineeringReferenceGuide.SOLVER_MATRIX), 5)
         for solver_name in ("simpleFoam", "pimpleFoam", "buoyantSimpleFoam", "interFoam", "rhoSimpleFoam"):
             self.assertIn(solver_name, html)
@@ -1223,6 +1224,211 @@ class TestOpenFOAMStudioCore(unittest.TestCase):
                 rc = run_cli(["--headless", "--benchmark", "cylinder_crossflow", "--output", str(out_cli), "--export-anim"])
             self.assertEqual(rc, 0)
             self.assertEqual(len(list(out_cli.rglob("*_Transient_Animation.svg"))), 1)
+
+    def test_workspace_manager_per_case_isolation_and_fallback(self):
+        from openfoam_studio.core.workspace_manager import WorkspaceManager
+
+        self.assertEqual(
+            WorkspaceManager.sanitize_case_folder_name("  NACA 0012 / Wing @ 6° "),
+            "NACA_0012_Wing_6",
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            ws = WorkspaceManager.ensure_writable_workspace(Path(tmp_dir) / "studio_ws")
+            self.assertTrue(ws.exists())
+            c1 = WorkspaceManager.resolve_case_dir("Study Alpha", ws)
+            c2 = WorkspaceManager.resolve_case_dir("Study Beta", ws)
+            self.assertNotEqual(c1, c2)
+
+            CaseGenerator(CaseModel(case_name="Study Alpha")).generate_case_files(c1)
+            CaseGenerator(CaseModel(case_name="Study Beta")).generate_case_files(c2)
+            studies = WorkspaceManager.list_workspace_studies(ws)
+            self.assertEqual([p.name for p in studies], ["Study_Alpha", "Study_Beta"])
+
+        # Unwritable path falls back cleanly to a writable directory without raising
+        fallback_ws = WorkspaceManager.ensure_writable_workspace("/dev/null/blocked_workspace")
+        self.assertTrue(WorkspaceManager.is_writable_directory(fallback_ws))
+
+    def test_preferences_manager_roundtrip_and_recent_mru(self):
+        from openfoam_studio.core.preferences import MAX_RECENT_PROJECTS, PreferencesManager
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            pfile = Path(tmp_dir) / "prefs.json"
+            mgr = PreferencesManager(pfile)
+            default_prefs = mgr.load()
+            self.assertEqual(default_prefs.theme, "dark_pro")
+            self.assertEqual(default_prefs.recent_projects, [])
+
+            mgr.set_theme("light_clean")
+            mgr.set_workspace_root(Path(tmp_dir) / "ws")
+            for idx in range(MAX_RECENT_PROJECTS + 3):
+                mgr.add_recent_project(Path(tmp_dir) / f"study_{idx}.foamproj")
+            # Re-adding study_5 promotes it to index 0 without duplicates
+            mgr.add_recent_project(Path(tmp_dir) / "study_5.foamproj")
+
+            loaded = mgr.load()
+            self.assertEqual(loaded.theme, "light_clean")
+            self.assertEqual(len(loaded.recent_projects), MAX_RECENT_PROJECTS)
+            self.assertTrue(loaded.recent_projects[0].endswith("study_5.foamproj"))
+            self.assertEqual(len(set(loaded.recent_projects)), MAX_RECENT_PROJECTS)
+
+            mgr.clear_recent_projects()
+            self.assertEqual(mgr.load().recent_projects, [])
+
+            # Corrupt JSON recovers safely
+            pfile.write_text("{corrupt_json", encoding="utf-8")
+            self.assertEqual(mgr.load().theme, "dark_pro")
+
+    def test_theme_manager_qss_svg_and_pyinstaller_spec_integrity(self):
+        import xml.etree.ElementTree as ET
+        from openfoam_studio.core.theme_manager import ThemeManager
+
+        themes_dir = ThemeManager.themes_directory()
+        self.assertTrue(themes_dir.exists(), "openfoam_studio/themes directory required by PyInstaller spec")
+        for t_id in ("dark_pro", "light_clean", "high_contrast"):
+            qss = ThemeManager.load_stylesheet(t_id)
+            self.assertIn("QMainWindow", qss)
+            self.assertIn("QDockWidget", qss)
+        icon_path = ThemeManager.app_icon_path()
+        self.assertTrue(icon_path.exists())
+        ET.fromstring(icon_path.read_text(encoding="utf-8"))
+
+    def test_preflight_validator_closed_domain_p_ref_and_autofix(self):
+        from openfoam_studio.core.preflight_validator import PreflightValidator
+
+        cavity = BenchmarkSuite.create_benchmark_model("lid_driven_cavity")
+        self.assertFalse(cavity.solver_settings.pin_pressure_reference)
+        rep = PreflightValidator.validate(cavity)
+        self.assertFalse(rep.passed)
+        codes = [iss.code for iss in rep.issues]
+        self.assertIn("PF001", codes)
+
+        fixes = PreflightValidator.auto_fix(cavity)
+        self.assertGreaterEqual(len(fixes), 1)
+        self.assertTrue(cavity.solver_settings.pin_pressure_reference)
+        rep_after = PreflightValidator.validate(cavity)
+        self.assertTrue(rep_after.passed)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cdir = Path(tmp_dir) / "cavity_fixed"
+            CaseGenerator(cavity).generate_case_files(cdir)
+            fv_sol = (cdir / "system" / "fvSolution").read_text(encoding="utf-8")
+            self.assertIn("pRefCell        0;", fv_sol)
+            self.assertIn("pRefValue       0;", fv_sol)
+            val = OpenFOAMDictValidator.validate_text(fv_sol, "system/fvSolution")
+            self.assertTrue(val.is_valid)
+            self.assertEqual(val.warning_count, 0)
+
+    def test_preflight_validator_cfl_supersonic_buoyancy_and_mesh_rules(self):
+        from openfoam_studio.core.preflight_validator import PreflightValidator
+
+        # 1. Transient high-CFL + extreme aspect ratio + choked obstacle + negative fluid property
+        m = CaseModel()
+        m.solver_settings.solver = SolverType.PIMPLE_FOAM
+        m.solver_settings.delta_t = 2.0  # Huge CFL
+        m.geometry.mesh_cells_x = 10
+        m.geometry.mesh_cells_y = 200    # Extreme cell aspect ratio > 40
+        m.geometry.obstacle_radius = 0.245  # Chokes H=0.5 channel (2*R = 0.49 >= 0.475)
+        m.fluid.density = -1.0
+        rep = PreflightValidator.validate(m)
+        codes = {i.code for i in rep.issues}
+        self.assertTrue({"PF002", "PF005", "PF007", "PF009"}.issubset(codes))
+
+        PreflightValidator.auto_fix(m)
+        rep_fixed = PreflightValidator.validate(m)
+        self.assertTrue(rep_fixed.passed)
+        self.assertTrue(m.solver_settings.adjust_time_step)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cdir = Path(tmp_dir) / "transient_fixed"
+            CaseGenerator(m).generate_case_files(cdir)
+            cdict = (cdir / "system" / "controlDict").read_text(encoding="utf-8")
+            self.assertIn("adjustTimeStep  yes;", cdict)
+            self.assertIn("maxCo", cdict)
+            val = OpenFOAMDictValidator.validate_text(cdict, "system/controlDict")
+            self.assertTrue(val.is_valid)
+            self.assertEqual(val.warning_count, 0)
+
+        # 2. Supersonic inflow with reflective pressureOutlet -> waveTransmissive
+        sup = BenchmarkSuite.create_benchmark_model("supersonic_wedge")
+        sup.boundaries["outlet"].btype = BoundaryType.PRESSURE_OUTLET
+        rep_sup = PreflightValidator.validate(sup)
+        self.assertIn("PF003", {i.code for i in rep_sup.issues})
+        PreflightValidator.auto_fix(sup)
+        self.assertEqual(sup.boundaries["outlet"].btype, BoundaryType.WAVE_TRANSMISSIVE)
+
+        # 3. Buoyant thermal solver with zero Delta-T
+        buoy = BenchmarkSuite.create_benchmark_model("buoyant_cavity")
+        for bc in buoy.boundaries.values():
+            bc.temperature = 300.0
+        rep_buoy = PreflightValidator.validate(buoy)
+        self.assertIn("PF004", {i.code for i in rep_buoy.issues})
+        PreflightValidator.auto_fix(buoy)
+        self.assertNotIn("PF004", {i.code for i in PreflightValidator.validate(buoy).issues})
+
+    def test_cli_preflight_and_autofix_flags(self):
+        import io
+        from contextlib import redirect_stdout
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            buf_fail = io.StringIO()
+            with redirect_stdout(buf_fail):
+                rc_fail = run_cli([
+                    "--headless", "--benchmark", "lid_driven_cavity",
+                    "--output", tmp_dir, "--preflight",
+                ])
+            self.assertEqual(rc_fail, 2)
+            self.assertIn("PF001", buf_fail.getvalue())
+
+            buf_ok = io.StringIO()
+            with redirect_stdout(buf_ok):
+                rc_ok = run_cli([
+                    "--headless", "--benchmark", "lid_driven_cavity",
+                    "--output", tmp_dir, "--preflight", "--auto-fix",
+                ])
+            self.assertEqual(rc_ok, 0)
+            self.assertIn("[Preflight PASS]", buf_ok.getvalue())
+
+    def test_command_palette_fuzzy_scoring_and_filtering(self):
+        from openfoam_studio.views.command_palette import CommandPaletteItem, fuzzy_filter_items
+
+        catalog = [
+            CommandPaletteItem("bench:naca0012", "Benchmark", "NACA 0012 External Airfoil", "Tier 3", "aero wing"),
+            CommandPaletteItem("mat:gainsn", "Material", "Eutectic GaInSn Liquid Metal", "Liquid Metal", "mhd"),
+            CommandPaletteItem("act:preflight", "Action", "Run Physics & BC Preflight Audit", "10-Rule", "cfl check"),
+            CommandPaletteItem("filter:14", "3D Filter", "ParaView+ Q-Criterion Iso-Surface", "Vortex", "vortex"),
+        ]
+        res_naca = fuzzy_filter_items("naca wing", catalog)
+        self.assertEqual(len(res_naca), 1)
+        self.assertEqual(res_naca[0].item_id, "bench:naca0012")
+
+        res_mat = fuzzy_filter_items("gainsn mhd", catalog)
+        self.assertEqual(res_mat[0].item_id, "mat:gainsn")
+
+    def test_preflight_validator_multiphase_high_re_and_time_controls(self):
+        from openfoam_studio.core.preflight_validator import PreflightValidator
+
+        # PF006 (laminar at high Re) + PF010 (invalid end_time <= start_time & delta_t <= 0)
+        high_re = CaseModel()
+        high_re.turbulence_model = TurbulenceModelType.LAMINAR
+        high_re.boundaries["inlet"].velocity = (25.0, 0.0, 0.0)
+        high_re.solver_settings.delta_t = -0.1
+        high_re.solver_settings.end_time = 0.0
+        rep1 = PreflightValidator.validate(high_re)
+        codes1 = {i.code for i in rep1.issues}
+        self.assertTrue({"PF006", "PF010"}.issubset(codes1))
+        PreflightValidator.auto_fix(high_re)
+        self.assertEqual(high_re.turbulence_model, TurbulenceModelType.K_OMEGA_SST)
+        self.assertGreater(high_re.solver_settings.delta_t, 0.0)
+        self.assertGreater(high_re.solver_settings.end_time, high_re.solver_settings.start_time)
+
+        # PF008 (degenerate VOF fill fraction & equal phase densities)
+        vof = BenchmarkSuite.create_benchmark_model("dam_break_vof")
+        vof.multiphase.water_fill_level = 1.5
+        vof.multiphase.phase2_rho = vof.multiphase.phase1_rho
+        rep_vof = PreflightValidator.validate(vof)
+        self.assertIn("PF008", {i.code for i in rep_vof.issues})
+        PreflightValidator.auto_fix(vof)
+        self.assertTrue(PreflightValidator.validate(vof).passed)
 
 
 if __name__ == "__main__":

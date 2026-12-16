@@ -452,6 +452,91 @@ class TestGUIWidgets(unittest.TestCase):
         self.app.sendPostedEvents()
         self.app.processEvents()
 
+    def test_phase20_workspace_themes_dirty_state_and_recent_projects_gui(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            prefs_file = Path(tmp_dir) / "gui_prefs.json"
+            ws_dir = Path(tmp_dir) / "my_cfd_workspace"
+            win = MainWindow(preferences_path=prefs_file)
+
+            win.action_set_workspace_directory(ws_dir)
+            self.assertEqual(win.workspace_root, ws_dir.resolve())
+            first_case_dir = win.case_output_dir
+            self.assertEqual(first_case_dir.parent, ws_dir.resolve())
+
+            # Switching studies isolates case_output_dir per study inside workspace_root
+            win.action_load_and_verify_benchmark("naca0012_airfoil")
+            naca_dir = win.case_output_dir
+            self.assertNotEqual(first_case_dir, naca_dir)
+            self.assertEqual(naca_dir.parent, ws_dir.resolve())
+            self.assertFalse(win._is_dirty)
+            self.assertNotIn("*", win.windowTitle())
+
+            # Modifying model marks dirty (*) and saving clears dirty (*) + populates Open Recent
+            win.property_panel._update_geom("airfoil_aoa_deg", 8.5)
+            self.assertTrue(win._is_dirty)
+            self.assertTrue(win.windowTitle().endswith("*"))
+
+            proj_path = Path(tmp_dir) / "naca_study.foamproj"
+            win.action_save_project(proj_path)
+            self.assertFalse(win._is_dirty)
+            self.assertFalse(win.windowTitle().endswith("*"))
+            self.assertEqual(len(win.preferences.recent_projects), 1)
+
+            # Switch away and reload from saved project path
+            win.action_new_case()
+            win.action_open_project(proj_path)
+            self.assertAlmostEqual(win.case_model.geometry.airfoil_aoa_deg, 8.5)
+
+            # Verify all 3 QSS themes apply and persist cleanly
+            for theme_id in ("light_clean", "high_contrast", "dark_pro"):
+                win.apply_theme(theme_id, persist=True)
+                self.assertEqual(win.prefs_manager.load().theme, theme_id)
+
+            win.close()
+            win.deleteLater()
+            del win
+            self.app.sendPostedEvents()
+            self.app.processEvents()
+
+    def test_phase21_ctrl_k_command_palette_and_physics_preflight_gui(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            win = MainWindow(preferences_path=Path(tmp_dir) / "prefs21.json")
+            win.action_set_workspace_directory(Path(tmp_dir) / "ws21")
+
+            # Docked Ctrl+K command palette indexes >100 commands with zero floating windows
+            win.action_focus_command_palette()
+            self.assertGreater(len(win.command_palette._items), 100)
+            self.assertFalse(win.tree_dock.isFloating())
+            self.assertFalse(win.prop_dock.isFloating())
+            self.assertFalse(win.bottom_dock.isFloating())
+
+            # Execute a material switch via fuzzy search
+            win.command_palette.search_input.setText("GaInSn")
+            self.assertTrue(win.command_palette.execute_current_selection())
+            self.assertAlmostEqual(win.case_model.fluid.density, 6440.0)
+
+            # Execute a benchmark load via fuzzy search ("Lid-Driven Cavity")
+            win.command_palette.search_input.setText("Lid-Driven Cavity")
+            self.assertTrue(win.command_palette.execute_current_selection())
+            self.assertEqual(win.case_model.geometry.domain_type, "square_cavity")
+
+            # Run 10-rule Physics Preflight -> detects PF001 on closed cavity, then Auto-Fix resolves it
+            rep_before = win.action_run_physics_preflight()
+            self.assertFalse(rep_before.passed)
+            self.assertIn("PF001", win.diagnostics_view.toPlainText())
+
+            fixes = win.action_autofix_physics_preflight()
+            self.assertGreaterEqual(len(fixes), 1)
+            self.assertTrue(win.case_model.solver_settings.pin_pressure_reference)
+            rep_after = win.action_run_physics_preflight()
+            self.assertTrue(rep_after.passed)
+
+            win.close()
+            win.deleteLater()
+            del win
+            self.app.sendPostedEvents()
+            self.app.processEvents()
+
 
 if __name__ == "__main__":
     unittest.main()

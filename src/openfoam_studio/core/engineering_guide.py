@@ -21,6 +21,7 @@ class EngineeringReferenceGuide:
     """Structured CAE keyboard shortcuts and OpenFOAM solver reference manual."""
 
     SHORTCUTS: List[ShortcutEntry] = [
+        ShortcutEntry("Ctrl+K", "Focus Docked Fuzzy Command & Asset Palette (100+ Actions)", "Navigation"),
         ShortcutEntry("Ctrl+N", "Create New OpenFOAM Study", "Project & File"),
         ShortcutEntry("Ctrl+O", "Open Saved Project (.foamproj)", "Project & File"),
         ShortcutEntry("Ctrl+S", "Save Active Project (.foamproj)", "Project & File"),
@@ -29,6 +30,7 @@ class EngineeringReferenceGuide:
         ShortcutEntry("Ctrl+Z / Ctrl+Shift+Z", "Undo / Redo Property Modification", "Editing"),
         ShortcutEntry("F5", "Run Active OpenFOAM Solver", "Solver & Execution"),
         ShortcutEntry("Shift+F5", "Stop Active Solver Process", "Solver & Execution"),
+        ShortcutEntry("Ctrl+Shift+V", "Run 10-Rule Pre-Solve Physics & BC Preflight Audit", "Verification"),
         ShortcutEntry("Ctrl+Shift+P", "Run 25-Point 2D Pareto Multi-Objective Optimizer", "Optimization & DoE"),
         ShortcutEntry("Ctrl+Shift+G", "Run Roache (1994) 3-Grid Convergence (GCI) Study", "Verification"),
         ShortcutEntry("Ctrl+Shift+B", "Verify All 30 Canonical CFD Benchmarks (Async)", "Verification"),
